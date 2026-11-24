@@ -11,6 +11,7 @@ check: jellyfin_nx.nro
 	test "$$(dd if=$< bs=1 skip=16 count=4 2>/dev/null)" = NRO0
 	asset_offset=$$(od -An -tu4 -j24 -N4 $< | tr -d ' '); \
 	test "$$(dd if=$< bs=1 skip="$$asset_offset" count=4 2>/dev/null)" = ASET
+	grep -aqF letsencrypt-roots.pem $<
 
 clean:
 	rm -rf build jellyfin_nx.elf jellyfin_nx.lst jellyfin_nx.nacp jellyfin_nx.nro

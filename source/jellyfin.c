@@ -15,12 +15,16 @@ static size_t discard_response(char *data, size_t size, size_t count, void *cont
 
 void jellyfin_check_server(const char *base_url, char *status, size_t status_size)
 {
-    // shortcut: LAN HTTP only, add certificate trust before enabling HTTPS.
-    const size_t scheme_length = sizeof("http://") - 1;
-    if (strncmp(base_url, "http://", scheme_length) != 0 ||
+    size_t scheme_length = 0;
+    if (strncmp(base_url, "https://", sizeof("https://") - 1) == 0)
+        scheme_length = sizeof("https://") - 1;
+    else if (strncmp(base_url, "http://", sizeof("http://") - 1) == 0)
+        scheme_length = sizeof("http://") - 1;
+
+    if (scheme_length == 0 ||
         base_url[scheme_length] == '\0' || base_url[scheme_length] == '/' ||
         strpbrk(base_url, "@?#\\ \t\r\n")) {
-        snprintf(status, status_size, "Enter an HTTP server URL with no credentials or query.");
+        snprintf(status, status_size, "Enter an HTTP or HTTPS URL with no credentials or query.");
         return;
     }
 
@@ -46,6 +50,11 @@ void jellyfin_check_server(const char *base_url, char *status, size_t status_siz
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 3000L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 5000L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard_response);
+    curl_easy_setopt(curl, CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
+#ifdef __SWITCH__
+    // The console's trust store can lack Let's Encrypt's current roots.
+    curl_easy_setopt(curl, CURLOPT_CAINFO, "romfs:/letsencrypt-roots.pem");
+#endif
 
     CURLcode result = curl_easy_perform(curl);
     long http_status = 0;

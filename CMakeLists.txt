@@ -21,6 +21,8 @@ add_custom_target(jellyfin_nx_package ALL DEPENDS jellyfin_nx
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${AURORE_DIR}/resources" "${ROMFS}"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${ROMFS}/xml" "${ROMFS}/themes"
         "${ROMFS}/img/covers" "${ROMFS}/img/demo_icon.jpg" "${ROMFS}/img/tiles.png"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/letsencrypt-roots.pem" "${ROMFS}/letsencrypt-roots.pem"
     COMMAND "${NX_NACPTOOL_EXE}" --create "Jellyfin NX" "Jellyfin NX contributors"
         "${PROJECT_VERSION}" jellyfin_nx.nacp
     COMMAND "${NX_ELF2NRO_EXE}" "$<TARGET_FILE:jellyfin_nx>" jellyfin_nx.nro

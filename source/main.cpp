@@ -33,7 +33,7 @@ int main()
 
     auto* status = new aurore::Label();
     status->setWidthPercentage(100);
-    status->setText(httpReady ? "Enter the HTTP address of your Jellyfin server."
+    status->setText(httpReady ? "Enter the address of your Jellyfin server."
                               : "Could not initialize the HTTP client.");
     content->addView(status);
 
@@ -42,7 +42,7 @@ int main()
     connect->setStyle(&aurore::BUTTONSTYLE_PRIMARY);
     content->addView(connect);
 
-    std::string url = "http://";
+    std::string url = "https://";
     std::future<std::string> probe;
     connect->registerClickAction([&](aurore::View*) {
         if (!httpReady || probe.valid())

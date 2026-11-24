@@ -34,14 +34,18 @@ resources bundled inside it.
 
 1. Copy `jellyfin_nx.nro` to `/switch/jellyfin_nx/` on the SD card and launch it
    from the Homebrew Menu.
-2. Select **Enter server URL** with **A** or by tapping the button. Enter the
-   Jellyfin base URL over HTTP on a trusted local network, for example
-   `http://192.168.1.10:8096`. Include any configured base path such as `/jellyfin`.
+2. Select **Enter server URL** with **A** or by tapping the button. Enter your
+   Jellyfin base URL, for example `https://jellyfin.example.com`. Include any
+   configured base path such as `/jellyfin`. Plain HTTP also works on a trusted
+   local network, for example `http://192.168.1.10:8096`.
 3. Read the status on screen. Select the button again to try another URL or
    press **+** to exit.
 
 The check sends a request to `/System/Info/Public` and expects an HTTP 200
 JSON response. The app keeps the URL in memory for the current session.
+HTTPS verifies the certificate and hostname. The NRO includes the
+[Let's Encrypt ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/)
+for Switch firmware whose trust store lacks them.
 
 Jellyfin NX is licensed under GPL-3.0-or-later because it uses Aurore's Cadran
 UI. Aurore and its bundled assets retain their respective licenses in the
