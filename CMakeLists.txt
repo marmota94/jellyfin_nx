@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.20)
+
+set(AURORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/aurore")
+set(AURORE_LIBRARY "${AURORE_DIR}/library")
+if(NOT EXISTS "${AURORE_LIBRARY}/CMakeLists.txt")
+    message(FATAL_ERROR "Run git submodule update --init to fetch Aurore")
+endif()
+
+include("${AURORE_LIBRARY}/cmake/commonOption.cmake")
+include("${AURORE_LIBRARY}/cmake/toolchain.cmake")
+project(jellyfin_nx VERSION 0.1.0 LANGUAGES C CXX)
+
+add_subdirectory("${AURORE_LIBRARY}" aurore)
+add_executable(jellyfin_nx source/main.cpp source/jellyfin.c
+    "${AURORE_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
+target_compile_features(jellyfin_nx PRIVATE cxx_std_23)
+target_link_libraries(jellyfin_nx PRIVATE Aurore::aurore curl z nx)
+
+set(ROMFS "${CMAKE_CURRENT_BINARY_DIR}/resources")
+add_custom_target(jellyfin_nx_package ALL DEPENDS jellyfin_nx
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${AURORE_DIR}/resources" "${ROMFS}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${ROMFS}/xml" "${ROMFS}/themes"
+        "${ROMFS}/img/covers" "${ROMFS}/img/demo_icon.jpg" "${ROMFS}/img/tiles.png"
+    COMMAND "${NX_NACPTOOL_EXE}" --create "Jellyfin NX" "Jellyfin NX contributors"
+        "${PROJECT_VERSION}" jellyfin_nx.nacp
+    COMMAND "${NX_ELF2NRO_EXE}" "$<TARGET_FILE:jellyfin_nx>" jellyfin_nx.nro
+        "--icon=${NX_DEFAULT_ICON}" --nacp=jellyfin_nx.nacp "--romfsdir=${ROMFS}"
+    VERBATIM)

@@ -1,0 +1,3 @@
+[submodule "vendor/aurore"]
+	path = vendor/aurore
+	url = https://github.com/JigSawFr/Aurore.git
