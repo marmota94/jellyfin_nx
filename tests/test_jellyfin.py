@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import shlex
+import ssl
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def item(item_id, name, kind, **fields):
+    return {"Id": item_id, "Name": name, "Type": kind, **fields}
+
+
+class Jellyfin(BaseHTTPRequestHandler):
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def reply(self, status, value=None):
+        body = json.dumps(value).encode() if value is not None else b""
+        self.send_response(status)
+        if value is not None:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlsplit(self.path)
+        if path.path == "/jellyfin/System/Info/Public":
+            return self.reply(200, {"ProductName": "Jellyfin Server"})
+        if not self.authenticated():
+            return self.reply(401)
+
+        query = parse_qs(path.query)
+        assert query["UserId"] == ["viewer-id"]
+        if path.path == "/jellyfin/UserViews":
+            entries = [
+                item("movies", "Movies", "CollectionFolder", CollectionType="movies"),
+                item("shows", "Series", "CollectionFolder", CollectionType="tvshows"),
+                item("music", "Music", "CollectionFolder", CollectionType="music"),
+            ]
+            return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
+
+        assert path.path == "/jellyfin/Items", self.path
+        children = {
+            "movies": [item(f"movie-{n:02}", f"Movie {n:02}", "Movie", ProductionYear=2024,
+                            Overview="A film description.") for n in range(1, 32)],
+            "shows": [item("show-1", "Example Show", "Series")],
+            "show-1": [item("season-1", "Season 1", "Season")],
+            "season-1": [item("episode-1", "The First Episode", "Episode")],
+            "music": [],
+        }
+        entries = children[query["ParentId"][0]]
+        start = int(query["StartIndex"][0])
+        limit = int(query["Limit"][0])
+        return self.reply(200, {"Items": entries[start:start + limit], "TotalRecordCount": len(entries)})
+
+    def authenticated(self):
+        authorization = self.headers.get("Authorization", "")
+        return self.server.signed_in and 'Token="mock-token"' in authorization
+
+    def do_POST(self):
+        assert isinstance(self.connection, ssl.SSLSocket)
+        authorization = self.headers.get("Authorization", "")
+        assert authorization.startswith('MediaBrowser Client="Jellyfin NX"')
+        assert 'DeviceId="' in authorization
+        if self.path == "/jellyfin/Users/AuthenticateByName":
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if json.loads(body) != {"Username": "viewer", "Pw": 'p"ass'}:
+                return self.reply(401)
+            self.server.signed_in = True
+            return self.reply(200, {"User": {"Id": "viewer-id"}, "AccessToken": "mock-token"})
+        assert self.path == "/jellyfin/Sessions/Logout"
+        if not self.authenticated():
+            return self.reply(401)
+        self.server.signed_in = False
+        return self.reply(204)
+
+    def log_message(self, *_args):
+        pass
+
+
+def main():
+    ui = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        (work / "romfs:").mkdir()
+        ca = work / "romfs:" / "letsencrypt-roots.pem"
+        key = work / "key.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                        "-keyout", str(key), "-out", str(ca)], check=True, capture_output=True)
+        if ui is None:
+            flags = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcurl"], text=True))
+            binary = work / "jellyfin_test"
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23", "-Wall", "-Wextra", "-Werror",
+                            "-D__SWITCH__", "-Isource", "-Ivendor/aurore/library/include/aurore/extern",
+                            "tests/jellyfin_test.cpp", "source/jellyfin.cpp", "-o", str(binary), *flags],
+                           check=True, cwd=ROOT)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin) as secure,              ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin) as plain:
+            secure.signed_in = plain.signed_in = False
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(ca, key)
+            secure.socket = context.wrap_socket(secure.socket, server_side=True)
+            threads = [Thread(target=server.serve_forever) for server in (secure, plain)]
+            for thread in threads:
+                thread.start()
+            try:
+                https = f"https://localhost:{secure.server_port}/jellyfin"
+                if ui is None:
+                    subprocess.run([str(binary), https, f"http://127.0.0.1:{plain.server_port}/jellyfin",
+                                    https.replace("localhost", "127.0.0.1")], check=True, cwd=work, timeout=20)
+                    assert not secure.signed_in
+                else:
+                    subprocess.run([str(ui)], env={**os.environ, "JELLYFIN_MOCK_URL": https},
+                                   check=True, cwd=work, timeout=80)
+                    assert not secure.signed_in
+            finally:
+                for server, thread in zip((secure, plain), threads):
+                    server.shutdown()
+                    thread.join()
+    print("Jellyfin integration checks passed.")
+
+
+if __name__ == "__main__":
+    main()

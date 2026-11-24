@@ -11,7 +11,7 @@ include("${AURORE_LIBRARY}/cmake/toolchain.cmake")
 project(jellyfin_nx VERSION 0.1.0 LANGUAGES C CXX)
 
 add_subdirectory("${AURORE_LIBRARY}" aurore)
-add_executable(jellyfin_nx source/main.cpp source/jellyfin.c
+add_executable(jellyfin_nx source/main.cpp source/jellyfin.cpp
     "${AURORE_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
 target_compile_features(jellyfin_nx PRIVATE cxx_std_23)
 target_link_libraries(jellyfin_nx PRIVATE Aurore::aurore curl z nx)

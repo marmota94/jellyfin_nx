@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace jellyfin {
+
+struct Error : std::runtime_error {
+    using std::runtime_error::runtime_error;
+    long status = 0;
+};
+
+struct Session {
+    std::string server;
+    std::string deviceId;
+    std::string userId;
+    std::string token;
+};
+
+struct Item {
+    std::string id;
+    std::string name;
+    std::string type;
+    std::string collection;
+    std::string overview;
+    int year = 0;
+    bool folder = false;
+};
+
+struct Page {
+    std::vector<Item> items;
+    int total = 0;
+};
+
+void checkServer(const std::string& server);
+Session signIn(const std::string& server, const std::string& deviceId,
+               const std::string& username, const std::string& password);
+Page libraries(const Session& session);
+Page children(const Session& session, const std::string& parent, int start, int limit);
+void signOut(const Session& session);
+
+} // namespace jellyfin

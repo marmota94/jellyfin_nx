@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "jellyfin.hpp"
+
+#include <curl/curl.h>
+#include <cassert>
+
+int main(int argc, char** argv)
+{
+    assert(argc == 4);
+    assert(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK);
+    const std::string https = argv[1];
+    const std::string http = argv[2];
+    const std::string badHostname = argv[3];
+
+    jellyfin::checkServer(https + "/");
+    jellyfin::checkServer(http);
+
+    const auto expectError = [](long status, const auto& action) {
+        try {
+            action();
+            assert(false);
+        } catch (const jellyfin::Error& error) {
+            assert(error.status == status);
+        }
+    };
+    expectError(0, [&] { jellyfin::checkServer(badHostname); });
+    expectError(0, [&] { jellyfin::signIn(http, "device", "viewer", "some-password"); });
+    expectError(401, [&] { jellyfin::signIn(https, "device", "viewer", "wrong"); });
+
+    const auto session = jellyfin::signIn(https, "device", "viewer", "p\"ass");
+    const auto libraries = jellyfin::libraries(session);
+    assert(libraries.items.size() == 3);
+    assert(libraries.items[0].collection == "movies");
+    assert(libraries.items[1].collection == "tvshows");
+
+    const auto movies = jellyfin::children(session, "movies", 0, 30);
+    assert(movies.items.size() == 30 && movies.total == 31);
+    assert(movies.items[0].name == "Movie 01" && movies.items[0].overview == "A film description.");
+    const auto next = jellyfin::children(session, "movies", 30, 30);
+    assert(next.items.size() == 1 && next.items[0].id == "movie-31");
+
+    const auto series = jellyfin::children(session, "shows", 0, 30);
+    assert(series.items.size() == 1 && series.items[0].folder);
+    const auto seasons = jellyfin::children(session, series.items[0].id, 0, 30);
+    assert(seasons.items.size() == 1 && seasons.items[0].folder);
+    const auto episodes = jellyfin::children(session, seasons.items[0].id, 0, 30);
+    assert(episodes.items.size() == 1 && !episodes.items[0].folder);
+    assert(jellyfin::children(session, "music", 0, 30).items.empty());
+    expectError(0, [&] { jellyfin::children(session, "invalid&query", 0, 30); });
+
+    jellyfin::signOut(session);
+    expectError(401, [&] { jellyfin::libraries(session); });
+    curl_global_cleanup();
+}
