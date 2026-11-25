@@ -25,6 +25,7 @@ struct Item {
     std::string type;
     std::string collection;
     std::string overview;
+    std::string posterTag;
     int year = 0;
     bool folder = false;
 };
@@ -38,7 +39,9 @@ void checkServer(const std::string& server);
 Session signIn(const std::string& server, const std::string& deviceId,
                const std::string& username, const std::string& password);
 Page libraries(const Session& session);
-Page children(const Session& session, const std::string& parent, int start, int limit);
+Page children(const Session& session, const std::string& parent, int start, int limit,
+              const std::string& search = {});
+std::string poster(const Session& session, const std::string& itemId, const std::string& tag);
 void signOut(const Session& session);
 
 } // namespace jellyfin

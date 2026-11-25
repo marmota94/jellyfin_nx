@@ -14,6 +14,11 @@ namespace {
 using Json = nlohmann::json;
 constexpr size_t MaxResponse = 4 * 1024 * 1024;
 
+struct Response {
+    std::string body;
+    size_t limit;
+};
+
 bool safeId(std::string_view id)
 {
     return !id.empty() && id.size() <= 128 && std::ranges::all_of(id, [](unsigned char c) {
@@ -37,19 +42,20 @@ std::string serverBase(std::string server)
 
 size_t receive(char* data, size_t size, size_t count, void* context) noexcept
 {
-    auto& body = *static_cast<std::string*>(context);
-    if (size && count > (MaxResponse - body.size()) / size)
+    auto& response = *static_cast<Response*>(context);
+    if (size && count > (response.limit - response.body.size()) / size)
         return 0;
     const size_t bytes = size * count;
     try {
-        body.append(data, bytes);
+        response.body.append(data, bytes);
     } catch (...) {
         return 0;
     }
     return bytes;
 }
 
-Json request(const Session& session, const std::string& target, const std::string* post = nullptr)
+std::string transfer(const Session& session, const std::string& target, const std::string* post,
+                     const char* accept, size_t limit)
 {
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl)
@@ -66,7 +72,7 @@ Json request(const Session& session, const std::string& target, const std::strin
         rawHeaders = next;
     };
 
-    addHeader("Accept: application/json");
+    addHeader(accept);
     if (!session.deviceId.empty()) {
         std::string authorization = "Authorization: MediaBrowser Client=\"Jellyfin NX\", "
                                     "Device=\"Nintendo Switch\", DeviceId=\"" + session.deviceId +
@@ -79,7 +85,7 @@ Json request(const Session& session, const std::string& target, const std::strin
         addHeader("Content-Type: application/json");
 
     const std::string url = session.server + target;
-    std::string body;
+    Response response{{}, limit};
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_PROXY, "");
@@ -87,7 +93,7 @@ Json request(const Session& session, const std::string& target, const std::strin
     curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, 8000L);
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, receive);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
     curl_easy_setopt(curl.get(), CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
 #ifdef __SWITCH__
     // The console's trust store can lack Let's Encrypt's current roots.
@@ -110,9 +116,13 @@ Json request(const Session& session, const std::string& target, const std::strin
         throw error;
     }
 
-    if (target == "/Sessions/Logout")
-        return {};
-    auto document = Json::parse(body, nullptr, false);
+    return std::move(response.body);
+}
+
+Json request(const Session& session, const std::string& target, const std::string* post = nullptr)
+{
+    auto document = Json::parse(transfer(session, target, post, "Accept: application/json", MaxResponse),
+                                nullptr, false);
     if (!document.is_object())
         throw Error("The server did not return valid Jellyfin JSON.");
     return document;
@@ -150,6 +160,9 @@ Page readPage(const Json& document)
         item.type = getText(entry, "Type");
         item.collection = getText(entry, "CollectionType");
         item.overview = getText(entry, "Overview");
+        const auto images = entry.find("ImageTags");
+        if (images != entry.end() && images->is_object())
+            item.posterTag = getText(*images, "Primary");
         item.year = getNumber(entry, "ProductionYear");
         const auto folder = entry.find("IsFolder");
         item.folder = (folder != entry.end() && folder->is_boolean() && folder->get<bool>()) ||
@@ -199,19 +212,42 @@ Page libraries(const Session& session)
     return readPage(request(session, "/UserViews?UserId=" + session.userId));
 }
 
-Page children(const Session& session, const std::string& parent, int start, int limit)
+Page children(const Session& session, const std::string& parent, int start, int limit,
+              const std::string& search)
 {
     if (!safeId(parent))
         throw Error("Jellyfin returned an invalid library ID.");
-    return readPage(request(session, "/Items?UserId=" + session.userId + "&ParentId=" + parent +
+    std::string target = "/Items?UserId=" + session.userId + "&ParentId=" + parent +
         "&StartIndex=" + std::to_string(start) + "&Limit=" + std::to_string(limit) +
-        "&SortBy=IndexNumber,SortName&SortOrder=Ascending&Fields=Overview&EnableTotalRecordCount=true"));
+        "&Fields=Overview&EnableTotalRecordCount=true&EnableImages=true&EnableImageTypes=Primary";
+    if (search.empty()) {
+        target += "&SortBy=IndexNumber,SortName&SortOrder=Ascending";
+    } else {
+        if (search.size() > 512)
+            throw Error("The search query is too long.");
+        std::unique_ptr<char, decltype(&curl_free)> encoded(
+            curl_easy_escape(nullptr, search.data(), static_cast<int>(search.size())), curl_free);
+        if (!encoded)
+            throw Error("Could not encode the search query.");
+        target += "&Recursive=true&SearchTerm=";
+        target += encoded.get();
+    }
+    return readPage(request(session, target));
+}
+
+std::string poster(const Session& session, const std::string& itemId, const std::string& tag)
+{
+    if (!safeId(itemId) || !safeId(tag) || itemId == "." || itemId == "..")
+        return {};
+    return transfer(session, "/Items/" + itemId + "/Images/Primary?tag=" + tag +
+        "&maxWidth=240&maxHeight=360&quality=82&format=Jpg",
+        nullptr, "Accept: image/jpeg, image/png", 256 * 1024);
 }
 
 void signOut(const Session& session)
 {
     const std::string body;
-    request(session, "/Sessions/Logout", &body);
+    transfer(session, "/Sessions/Logout", &body, "Accept: application/json", MaxResponse);
 }
 
 } // namespace jellyfin

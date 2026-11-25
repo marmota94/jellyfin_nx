@@ -6,17 +6,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shlex
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def item(item_id, name, kind, **fields):
     return {"Id": item_id, "Name": name, "Type": kind, **fields}
+
+
+def poster_png(red, green, blue):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    width, height = 64, 96
+    rows = b"".join(b"\0" + bytes((red + y, green + y // 2, blue)) * width for y in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 class Jellyfin(BaseHTTPRequestHandler):
@@ -43,6 +55,22 @@ class Jellyfin(BaseHTTPRequestHandler):
             return self.reply(401)
 
         query = parse_qs(path.query)
+        posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107)}
+        poster_id = path.path.removeprefix("/jellyfin/Items/").removesuffix("/Images/Primary")
+        if path.path.endswith("/Images/Primary") and poster_id in posters:
+            assert query["tag"] == ["mock-cover"]
+            assert query["maxWidth"] == ["240"] and query["maxHeight"] == ["360"]
+            assert "image/png" in self.headers["Accept"]
+            data = poster_png(*posters[poster_id])
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path.path.endswith("/Images/Primary"):
+            return self.reply(404)
+
         assert query["UserId"] == ["viewer-id"]
         if path.path == "/jellyfin/UserViews":
             entries = [
@@ -55,7 +83,8 @@ class Jellyfin(BaseHTTPRequestHandler):
         assert path.path == "/jellyfin/Items", self.path
         children = {
             "movies": [item(f"movie-{n:02}", f"Movie {n:02}", "Movie", ProductionYear=2024,
-                            Overview="A film description.") for n in range(1, 32)],
+                            Overview="A film description.",
+                            ImageTags={"Primary": "mock-cover"} if n in (1, 3, 4, 5) else {}) for n in range(1, 32)],
             "shows": [item("show-1", "Example Show", "Series")],
             "show-1": [item("season-1", "Season 1", "Season")],
             "season-1": [item("episode-1", "The First Episode", "Episode")],
@@ -64,6 +93,15 @@ class Jellyfin(BaseHTTPRequestHandler):
         entries = children[query["ParentId"][0]]
         start = int(query["StartIndex"][0])
         limit = int(query["Limit"][0])
+        if "SearchTerm" in query:
+            assert query["Recursive"] == ["true"]
+            assert "SortBy" not in query
+            term = query["SearchTerm"][0]
+            if term == "café & 100%":
+                term = "Movie 01"
+            entries = [entry for entry in entries if term.casefold() in entry["Name"].casefold()]
+        else:
+            assert query["SortBy"] == ["IndexNumber,SortName"]
         return self.reply(200, {"Items": entries[start:start + limit], "TotalRecordCount": len(entries)})
 
     def authenticated(self):

@@ -37,8 +37,9 @@ resources bundled inside it.
    from the Homebrew Menu.
 2. Enter your HTTPS Jellyfin URL and username. Include a configured base path
    such as `/jellyfin`. Select **Sign in** to open the masked password keyboard.
-3. Open a library, browse folders or seasons, and select a title to read its
-   details. Use **B** or the on-screen back button to go up a level.
+3. Open a library to browse its posters. Use **Search** to find titles inside
+   the current folder or its subfolders and **L/R** to change pages. Select
+   a poster to open a folder, season, or title details. **B** goes up a level.
 4. Open **Settings** from **Your libraries** to change the number of titles per
    page, check the server connection, or sign out. Press **+** to exit.
 
@@ -53,7 +54,7 @@ for Switch firmware whose trust store lacks them.
 
 Run `python3 tests/test_jellyfin.py` with a C++23 compiler, OpenSSL, pkg-config,
 and libcurl development headers. It starts a local mock server over HTTPS and
-checks sign-in, library browsing, pagination, and sign-out.
+checks sign-in, library browsing, search, posters, pagination, and sign-out.
 
 Jellyfin NX is licensed under GPL-3.0-or-later because it uses Aurore's Cadran
 UI. Aurore and its bundled assets retain their respective licenses in the

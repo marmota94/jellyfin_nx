@@ -36,8 +36,15 @@ int main(int argc, char** argv)
     const auto movies = jellyfin::children(session, "movies", 0, 30);
     assert(movies.items.size() == 30 && movies.total == 31);
     assert(movies.items[0].name == "Movie 01" && movies.items[0].overview == "A film description.");
+    assert(movies.items[0].posterTag == "mock-cover" && movies.items[1].posterTag.empty());
+    assert(jellyfin::poster(session, movies.items[0].id, movies.items[0].posterTag).starts_with("\x89PNG"));
+    assert(jellyfin::poster(session, "..", "mock-cover").empty());
+    expectError(404, [&] { jellyfin::poster(session, "movie-04", "mock-cover"); });
     const auto next = jellyfin::children(session, "movies", 30, 30);
     assert(next.items.size() == 1 && next.items[0].id == "movie-31");
+    const auto results = jellyfin::children(session, "movies", 0, 30, "café & 100%");
+    assert(results.total == 1 && results.items.at(0).id == "movie-01");
+    assert(jellyfin::children(session, "movies", 0, 30, "no matching title").items.empty());
 
     const auto series = jellyfin::children(session, "shows", 0, 30);
     assert(series.items.size() == 1 && series.items[0].folder);

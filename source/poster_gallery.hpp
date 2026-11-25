@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <aurore.hpp>
+#include <aurore/cadran/view/cadran_icon.hpp>
+#include <stb_image.h>
+
+#include <algorithm>
+#include <chrono>
+#include <deque>
+#include <future>
+
+#include "jellyfin.hpp"
+
+class PosterGallery {
+public:
+    static constexpr int Columns = 6;
+    static constexpr int Gap = 14;
+
+    aurore::Box* add(aurore::Box* row, const jellyfin::Item& item, const std::string& subtitle,
+                     aurore::ActionListener open)
+    {
+        using namespace aurore;
+        auto* tile = new Box(Axis::COLUMN);
+        tile->setId("item-" + item.id);
+        tile->setDimensions(180, TileHeight);
+        tile->setShrink(0);
+        tile->setPadding(8);
+        tile->setGap(4);
+        tile->setFocusable(true);
+        tile->setAccessibilityLabel(item.name + ", " + subtitle);
+        tile->setCornerRadius(10);
+        tile->setHighlightCornerRadius(10);
+        tile->setHideHighlightBackground(true);
+        tile->setThemeColor("backgroundColor", "cadran/surf");
+        tile->addGestureRecognizer(new TapGestureRecognizer(tile));
+        tile->registerClickAction(std::move(open));
+        row->addView(tile);
+
+        auto* art = new Box(Axis::COLUMN);
+        art->setHeight(228);
+        art->setShrink(0);
+        art->setCornerRadius(6);
+        art->setThemeColor("backgroundColor", "cadran/surf2");
+        art->setJustifyContent(JustifyContent::CENTER);
+        art->setAlignItems(AlignItems::CENTER);
+        tile->addView(art);
+
+        auto* placeholder = new CadranIcon();
+        placeholder->setIcon(item.folder ? "folder" : "file");
+        placeholder->setThemeColor("color", "cadran/text3");
+        placeholder->setDimensions(40, 40);
+        art->addView(placeholder);
+
+        auto* image = new Image();
+        image->setId("poster-" + item.id);
+        image->setDimensions(164, 228);
+        image->setScalingType(ImageScalingType::FIT);
+        image->setVisibility(Visibility::GONE);
+        art->addView(image);
+
+        auto* name = new Label();
+        name->setText(item.name);
+        name->setFontSize(18);
+        name->setHeight(22);
+        name->setSingleLine(true);
+        tile->addView(name);
+
+        auto* detail = new Label();
+        detail->setText(subtitle);
+        detail->setFontSize(14);
+        detail->setHeight(18);
+        detail->setSingleLine(true);
+        detail->setThemeColor("textColor", "cadran/text2");
+        tile->addView(detail);
+
+        tiles.push_back({item.id, item.posterTag, image, placeholder});
+        return tile;
+    }
+
+    void setViewport(aurore::ScrollingFrame* view) { viewport = view; }
+
+    void resetViews()
+    {
+        viewport = nullptr;
+        tiles.clear();
+    }
+
+    void forgetSession()
+    {
+        ++sessionGeneration;
+        cache.clear();
+    }
+
+    void wait()
+    {
+        if (job.valid())
+            job.wait();
+    }
+
+    void tick(const jellyfin::Session& session)
+    {
+        if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            auto data = job.get();
+            if (sessionGeneration == requestGeneration) {
+                if (cache.size() == 36)
+                    cache.pop_front();
+                cache.push_back({std::move(pendingId), std::move(pendingTag), std::move(data)});
+            }
+        }
+        if (!viewport || viewport->getHeight() <= 0 || session.token.empty())
+            return;
+
+        const auto offset = std::max(0.0f, viewport->getContentOffsetY());
+        const auto first = static_cast<size_t>(offset / RowHeight);
+        const auto last = static_cast<size_t>((offset + viewport->getHeight()) / RowHeight);
+        for (size_t i = 0; i < tiles.size(); ++i) {
+            auto& tile = tiles[i];
+            const auto row = i / Columns;
+            if ((row + 2 < first || row > last + 2) && tile.image->getTexture()) {
+                tile.image->clear();
+                tile.image->setVisibility(aurore::Visibility::GONE);
+                tile.placeholder->setVisibility(aurore::Visibility::VISIBLE);
+                tile.loaded = false;
+            }
+        }
+
+        // Load visible rows first. The next row can wait for unfinished visible artwork.
+        const auto end = std::min(tiles.size(), (last + 2) * Columns);
+        for (size_t i = first * Columns; i < end; ++i) {
+            auto& tile = tiles[i];
+            if (tile.loaded || tile.tag.empty())
+                continue;
+            const auto cached = std::ranges::find_if(cache, [&](const Entry& entry) {
+                return entry.id == tile.id && entry.tag == tile.tag;
+            });
+            if (cached != cache.end()) {
+                show(tile, cached->data);
+                return;
+            }
+            if (job.valid())
+                continue;
+            pendingId = tile.id;
+            pendingTag = tile.tag;
+            requestGeneration = sessionGeneration;
+            try {
+                job = std::async(std::launch::async, [session, id = tile.id, tag = tile.tag] {
+                    try {
+                        return jellyfin::poster(session, id, tag);
+                    } catch (const std::exception&) {
+                        return std::string{};
+                    }
+                });
+            } catch (const std::system_error&) {
+                tile.loaded = true;
+            }
+            return;
+        }
+    }
+
+private:
+    static constexpr int TileHeight = 292;
+    static constexpr int RowHeight = TileHeight + Gap;
+
+    struct Tile {
+        std::string id;
+        std::string tag;
+        aurore::Image* image;
+        aurore::View* placeholder;
+        bool loaded = false;
+    };
+
+    struct Entry {
+        std::string id;
+        std::string tag;
+        std::string data;
+    };
+
+    static void show(Tile& tile, const std::string& data)
+    {
+        tile.loaded = true;
+        if (data.empty())
+            return;
+        const auto* bytes = reinterpret_cast<const unsigned char*>(data.data());
+        int width, height, channels;
+        // Bound decoded textures even if the server ignores the thumbnail dimensions.
+        if (!stbi_info_from_memory(bytes, static_cast<int>(data.size()), &width, &height, &channels) ||
+            width <= 0 || height <= 0 || width > 480 || height > 480)
+            return;
+        tile.image->setImageFromMem(bytes, static_cast<int>(data.size()));
+        if (tile.image->getTexture()) {
+            tile.placeholder->setVisibility(aurore::Visibility::GONE);
+            tile.image->setVisibility(aurore::Visibility::VISIBLE);
+        }
+    }
+
+    aurore::ScrollingFrame* viewport = nullptr;
+    std::vector<Tile> tiles;
+    std::deque<Entry> cache;
+    std::future<std::string> job;
+    std::string pendingId, pendingTag;
+    unsigned sessionGeneration = 0;
+    unsigned requestGeneration = 0;
+};

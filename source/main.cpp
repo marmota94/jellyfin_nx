@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "jellyfin.hpp"
+#include "poster_gallery.hpp"
 
 namespace {
 using namespace aurore;
@@ -78,6 +79,8 @@ struct Folder {
     std::string id;
     std::string title;
     int start = 0;
+    int unfilteredStart = 0;
+    std::string query;
 };
 
 class App {
@@ -97,6 +100,14 @@ public:
             back();
             return true;
         });
+        frame->registerAction("Previous page", BUTTON_LB, [this](View*) {
+            turnPage(-1);
+            return true;
+        }, true);
+        frame->registerAction("Next page", BUTTON_RB, [this](View*) {
+            turnPage(1);
+            return true;
+        }, true);
         if (!networkReady)
             message = "Could not initialize the network client.";
         render();
@@ -109,12 +120,14 @@ public:
             complete(job.get());
         if (dirty)
             render();
+        posters.tick(session);
     }
 
     void wait()
     {
         if (job.valid())
             job.wait();
+        posters.wait();
     }
 
 private:
@@ -138,6 +151,7 @@ private:
     jellyfin::Item selected;
     std::vector<Folder> folders;
     std::string restoreItem;
+    PosterGallery posters;
 
     template <class Work>
     void run(Operation kind, const char* pending, Work work)
@@ -217,6 +231,7 @@ private:
         itemPage = {};
         selected = {};
         restoreItem.clear();
+        posters.forgetSession();
         loadFailed = false;
         screen = Screen::Login;
         message = notice;
@@ -257,10 +272,46 @@ private:
     void loadItems()
     {
         itemPage = {};
-        run(Operation::Browse, "Loading titles…",
+        run(Operation::Browse, folders.back().query.empty() ? "Loading titles…" : "Searching Jellyfin…",
             [connection = session, folder = folders.back(), limit = pageSize](Reply& reply) {
-                reply.page = jellyfin::children(connection, folder.id, folder.start, limit);
+                reply.page = jellyfin::children(connection, folder.id, folder.start, limit, folder.query);
             });
+    }
+
+    bool canTurnPage(int direction) const
+    {
+        if (screen != Screen::Browse || job.valid())
+            return false;
+        const int start = folders.back().start;
+        return direction < 0 ? start > 0 : start + pageSize < itemPage.total;
+    }
+
+    void turnPage(int direction)
+    {
+        if (!canTurnPage(direction))
+            return;
+        folders.back().start = std::max(0, folders.back().start + direction * pageSize);
+        restoreItem.clear();
+        loadItems();
+    }
+
+    void search(std::string query)
+    {
+        const auto begin = query.find_first_not_of(" \t\r\n");
+        if (begin == std::string::npos)
+            query.clear();
+        else
+            query = query.substr(begin, query.find_last_not_of(" \t\r\n") - begin + 1);
+
+        auto& folder = folders.back();
+        if (query == folder.query)
+            return;
+        if (folder.query.empty())
+            folder.unfilteredStart = folder.start;
+        folder.start = query.empty() ? folder.unfilteredStart : 0;
+        folder.query = std::move(query);
+        restoreItem.clear();
+        loadItems();
     }
 
     void openFolder(const jellyfin::Item& item)
@@ -283,6 +334,7 @@ private:
         } else if (screen == Screen::Settings) {
             screen = Screen::Home;
         } else if (screen == Screen::Browse) {
+            restoreItem = folders.back().id;
             folders.pop_back();
             if (folders.empty()) {
                 screen = Screen::Home;
@@ -410,52 +462,74 @@ private:
             auto* view = cell(card, "library-" + item.id, item.name,
                               (kind == item.name ? "" : kind + "  ") + std::string("›"),
                               [this, item] { openFolder(item); });
-            if (!preferred)
+            if (!preferred || item.id == restoreItem)
                 preferred = view;
         }
+        restoreItem.clear();
     }
 
     void browseScreen()
     {
         const auto& folder = folders.back();
+        if (folders.size() > 1) {
+            std::string path = "Libraries";
+            for (size_t i = 0; i + 1 < folders.size(); ++i)
+                path += "  ›  " + folders[i].title;
+            label(body, path, 16)->setSingleLine(true);
+        }
         label(body, folder.title, 34)->setSingleLine(true);
         auto* actions = row(body);
         button(actions, "back", "Back", [this] { back(); });
+        auto* searchButton = button(actions, "search", folder.query.empty() ? "Search" : "Edit search", [this] {
+            Application::getPlatform()->getImeManager()->openForText([this](std::string query) {
+                search(std::move(query));
+            }, "Search " + folders.back().title, "Search by title in this folder and its subfolders.",
+            96, folders.back().query);
+        });
+        if (!folder.query.empty())
+            button(actions, "clear-search", "Clear search", [this] { search({}); });
         if (loadFailed)
             preferred = button(actions, "retry", "Retry", [this] { loadItems(); }, true);
-        if (folder.start > 0)
-            button(actions, "previous", "Previous page", [this] {
-                folders.back().start = std::max(0, folders.back().start - pageSize);
-                loadItems();
-            });
-        if (folder.start + pageSize < itemPage.total)
-            button(actions, "next", "Next page", [this] {
-                folders.back().start += pageSize;
-                loadItems();
-            });
+        if (canTurnPage(-1))
+            button(actions, "previous", "L Previous", [this] { turnPage(-1); });
+        if (canTurnPage(1))
+            button(actions, "next", "R Next", [this] { turnPage(1); });
+        if (!folder.query.empty())
+            label(body, "Results for “" + folder.query + "”", 18)->setSingleLine(true);
         if (!message.empty())
             label(body, message);
         if (itemPage.items.empty()) {
-            if (!job.valid() && !loadFailed)
-                label(body, "There are no titles on this page.");
+            if (!job.valid() && !loadFailed) {
+                label(body, folder.query.empty() ? "There are no titles on this page." : "No titles matched your search.");
+                preferred = searchButton;
+            }
             return;
         }
 
-        label(body, "Page " + std::to_string(folder.start / pageSize + 1) +
-                    "  ·  " + std::to_string(itemPage.total) + " titles", 18);
+        label(body, std::to_string(folder.start + 1) + "–" +
+                    std::to_string(folder.start + static_cast<int>(itemPage.items.size())) +
+                    " of " + std::to_string(itemPage.total) + " titles", 18);
         auto* list = scroll();
-        auto* card = new cadran::Card();
-        list->addView(card);
-        for (const auto& item : itemPage.items) {
-            const auto detail = item.year ? std::to_string(item.year) : itemKind(item);
-            auto* view = cell(card, "item-" + item.id, item.name, detail + "  ›", [this, item] {
-                if (item.folder)
-                    openFolder(item);
-                else {
-                    selected = item;
-                    screen = Screen::Details;
-                    dirty = true;
+        list->setGap(PosterGallery::Gap);
+        posters.setViewport(static_cast<ScrollingFrame*>(list->getParent()));
+        Box* posterRow = nullptr;
+        for (size_t i = 0; i < itemPage.items.size(); ++i) {
+            if (i % PosterGallery::Columns == 0)
+                posterRow = row(list);
+            const auto& item = itemPage.items[i];
+            const auto kind = itemKind(item);
+            const auto detail = item.year ? kind + "  ·  " + std::to_string(item.year) : kind;
+            auto* view = posters.add(posterRow, item, detail, [this, item](View*) {
+                if (!job.valid()) {
+                    if (item.folder)
+                        openFolder(item);
+                    else {
+                        selected = item;
+                        screen = Screen::Details;
+                        dirty = true;
+                    }
                 }
+                return true;
             });
             if (!preferred || item.id == restoreItem)
                 preferred = view;
@@ -508,6 +582,7 @@ private:
     {
         dirty = false;
         preferred = nullptr;
+        posters.resetViews();
         body->clearViews();
         switch (screen) {
             case Screen::Login: loginScreen(); break;
@@ -517,6 +592,8 @@ private:
             case Screen::Settings: settingsScreen(); break;
         }
         frame->setActionAvailable(BUTTON_B, !job.valid() && screen != Screen::Login && screen != Screen::Home);
+        frame->setActionAvailable(BUTTON_LB, canTurnPage(-1));
+        frame->setActionAvailable(BUTTON_RB, canTurnPage(1));
         const auto stack = Application::getActivitiesStack();
         if (!stack.empty() && stack.back()->getContentView() == frame)
             Application::giveFocus(preferred ? preferred : body);
