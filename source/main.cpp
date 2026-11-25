@@ -454,15 +454,23 @@ private:
         form->setWidth(780);
         form->setMaxWidthPercentage(100);
         form->setAlignSelf(AlignSelf::CENTER);
-        form->setMarginTop(24);
-        form->setGap(18);
+        form->setMarginTop(16);
+        form->setGap(16);
         body->addView(form);
-        label(form, "Sign in to Jellyfin", 36);
-        label(form, "Enter a hostname or URL. HTTPS is used by default.", 18)
-            ->setThemeColor("textColor", "cadran/text2");
+
+        auto* intro = cadran::kit::top_card(false);
+        form->addView(intro);
+        auto* introRow = row(intro);
+        introRow->setAlignItems(AlignItems::CENTER);
+        introRow->addView(cadran::kit::icon("key", 34, "cadran/teal"));
+        auto* introText = new Box(Axis::COLUMN);
+        introText->setGap(5);
+        introRow->addView(introText);
+        introText->addView(cadran::kit::display("Sign in to Jellyfin", 32));
+        introText->addView(cadran::kit::label("A hostname uses HTTPS automatically.", 17, "cadran/text2"));
 
         auto* card = new cadran::Card();
-        card->setPadding(14);
+        card->setPadding(8, 12, 8, 12);
         form->addView(card);
         auto* address = cell(card, "server", "Server address", server.empty() ? "Enter host or URL" : server, [this] {
             Application::getPlatform()->getImeManager()->openForText([this](std::string value) {
@@ -482,29 +490,63 @@ private:
                 dirty = true;
             }, "Jellyfin server address", "Include the port or base path if configured.", 255, server);
         });
-        auto* user = cell(card, "username", "Username", username.empty() ? "Enter username" : username, [this] {
-            Application::getPlatform()->getImeManager()->openForText([this](std::string value) {
-                if (value.find_first_not_of(" \t\r\n") == std::string::npos)
-                    value.clear();
-                if (username != value)
-                    password.reset();
-                username = std::move(value);
-                message.clear();
-                loginError = false;
-                dirty = true;
-            }, "Jellyfin username", "", 128, username);
-        });
+        cadran::List::row(address, "server");
+
+        auto* user = new InputCell();
+        user->setId("username");
+        user->init("Username", username, [this](std::string value) {
+            if (value.find_first_not_of(" \t\r\n") == std::string::npos)
+                value.clear();
+            if (username != value)
+                password.reset();
+            username = std::move(value);
+            message.clear();
+            loginError = false;
+            dirty = true;
+        }, "Enter username", "Use the username for your Jellyfin account.", 128);
+        user->detail->setSingleLine(true);
+        user->detail->setMaxWidth(500);
+        user->addGestureRecognizer(new TapGestureRecognizer(user));
+        user->setActionsAvailable(!job.valid());
+        cadran::List::row(user, "user");
+        card->addView(user);
+
         const char* passwordValue = !password ? "Enter password" : password->empty() ? "No password" : "••••••••";
         auto* secret = cell(card, "password", "Password", passwordValue, [this] { editPassword(false); });
+        cadran::List::row(secret, "key");
         secret->setAccessibilityValue(password && !password->empty() ? "Password entered" : passwordValue);
+
         auto* actions = row(form);
         auto* submit = button(actions, "sign-in", "Sign in", [this] { signIn(); }, true, true);
-        button(actions, "check", "Check connection", [this] { checkConnection(); }, false, true);
-        if (!message.empty())
-            label(form, message, 18)->setThemeColor("textColor", loginError ? "cadran/coral" : "cadran/text2");
-        else if (server.starts_with("http://"))
-            label(form, "Connection checks support HTTP. Sign-in requires HTTPS.", 18)
-                ->setThemeColor("textColor", "cadran/text2");
+        auto* check = button(actions, "check", "Check connection", [this] { checkConnection(); }, false, true);
+        cadran::kit::fit_button(submit);
+        cadran::kit::fit_button(check);
+        cadran::kit::wrap(actions);
+
+        if (!message.empty() || server.starts_with("http://")) {
+            const bool insecure = message.empty();
+            const bool busy = job.valid();
+            const bool connected = !busy && !loginError && !insecure && operation == Operation::Check;
+            const char* color = loginError ? "cadran/coral" : connected ? "cadran/teal" : "cadran/text2";
+            auto* notice = cadran::kit::card(false, false);
+            notice->setAxis(Axis::ROW);
+            notice->setAlignItems(AlignItems::CENTER);
+            notice->setPadding(12, 16, 12, 16);
+            notice->setGap(10);
+            form->addView(notice);
+            if (busy) {
+                auto* spinner = new ProgressSpinner();
+                spinner->setId("login-spinner");
+                spinner->setDimensions(22, 22);
+                notice->addView(spinner);
+            } else {
+                notice->addView(cadran::kit::icon(loginError ? "alert" : connected ? "check" : "server", 22, color));
+            }
+            auto* status = cadran::kit::label(insecure ? "Connection checks support HTTP. Sign-in requires HTTPS."
+                                                       : message, 17, color);
+            status->setShrink(1);
+            notice->addView(status);
+        }
 
         if (server.empty() || server.starts_with("http://"))
             preferred = address;

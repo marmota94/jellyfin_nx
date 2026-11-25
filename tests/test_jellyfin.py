@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Thread
+from time import sleep
 from urllib.parse import parse_qs, urlsplit
 import zlib
 
@@ -116,6 +117,7 @@ class Jellyfin(BaseHTTPRequestHandler):
         if self.path == "/jellyfin/Users/AuthenticateByName":
             body = self.rfile.read(int(self.headers["Content-Length"]))
             if json.loads(body) != {"Username": "viewer", "Pw": 'p"ass'}:
+                sleep(0.25)
                 return self.reply(401)
             self.server.signed_in = True
             return self.reply(200, {"User": {"Id": "viewer-id"}, "AccessToken": "mock-token"})
