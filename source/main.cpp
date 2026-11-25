@@ -769,6 +769,7 @@ private:
         rail->addView(title);
         auto* libraries = scroll(rail, ScrollingBehavior::NATURAL);
         libraries->getParent()->setAccessibilityLabel("Libraries");
+        libraries->getParent()->setFocusable(!libraryPage.items.empty());
         libraries->setPadding(4, 8, 4, 4);
         libraries->setGap(0);
         for (const auto& item : libraryPage.items) {
