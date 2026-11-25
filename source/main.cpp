@@ -1140,6 +1140,7 @@ private:
     void videoDetails(const std::string& year)
     {
         auto* hero = cadran::kit::top_card(false);
+        hero->setId("detail-hero");
         hero->setPadding(18);
         body->addView(hero);
         auto* heading = row(hero);
@@ -1183,6 +1184,11 @@ private:
         actions->setMarginTop(8);
         button(actions, "back", "Back", [this] { back(); });
         downloadButton(actions);
+        if (media && !media->versions.empty()) {
+            const auto& version = media->versions[mediaVersion];
+            trackChoice(actions, "audio-language", "Audio", version.audio, preferences.audio, false);
+            trackChoice(actions, "subtitle-language", "Subtitles", version.subtitles, preferences.subtitles, true);
+        }
 
         auto* tabs = row(body);
         const auto tab = [this, tabs](const char* id, const char* text, bool showMedia) {
@@ -1272,20 +1278,18 @@ private:
         metric("Video codec", version.videoCodec);
         metric("Container", version.container);
         metric("File size", version.size ? fileSize(version.size) : "");
-        trackChoices(panel(), "audio-language", "Audio", version.audio, preferences.audio, false);
-        trackChoices(panel(), "subtitle-language", "Subtitles", version.subtitles, preferences.subtitles, true);
+        trackList(panel(), "Audio", version.audio);
+        trackList(panel(), "Subtitles", version.subtitles);
     }
 
     void choice(Box* parent, const std::string& id, const std::string& title,
-                const std::vector<std::string>& options, int current, std::function<void(int)> select,
-                const std::string& dialogTitle = {})
+                const std::vector<std::string>& options, int current, std::function<void(int)> select)
     {
-        const auto heading = dialogTitle.empty() ? title : dialogTitle;
         auto* view = cell(parent, id, title, options[current],
-            [heading, options, current, select = std::move(select)] {
-                Application::pushActivity(new Activity(new Dropdown(heading, options, select, current)));
+            [title, options, current, select = std::move(select)] {
+                Application::pushActivity(new Activity(new Dropdown(title, options, select, current)));
             });
-        view->setAccessibilityLabel(heading);
+        view->setAccessibilityLabel(title);
         cadran::List::row(view, "list");
     }
 
@@ -1297,11 +1301,9 @@ private:
             message.clear();
     }
 
-    void trackChoices(Box* list, const std::string& id, const std::string& title,
-                      const std::vector<jellyfin::MediaTrack>& tracks, std::string& preference, bool subtitles)
+    void trackChoice(Box* actions, const std::string& id, const std::string& title,
+                     const std::vector<jellyfin::MediaTrack>& tracks, std::string& preference, bool subtitles)
     {
-        list->addView(cadran::kit::display(title, 23));
-        std::vector<std::string> descriptions;
         std::vector<std::string> languages{""};
         std::vector<std::string> options{"Server default"};
         if (subtitles) {
@@ -1309,11 +1311,6 @@ private:
             options.push_back("Off");
         }
         for (const auto& track : tracks) {
-            const auto language = track.language.empty() ? "Unknown language" : track.language;
-            auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
-            if (!track.codec.empty())
-                description += " · " + track.codec;
-            descriptions.push_back(std::move(description));
             if (!track.language.empty() && track.language.size() <= 64 &&
                 std::find(languages.begin(), languages.end(), track.language) == languages.end()) {
                 languages.push_back(track.language);
@@ -1324,20 +1321,37 @@ private:
             languages.push_back(preference);
             options.push_back(preference + " (unavailable)");
         }
-        if (options.size() > 1) {
-            const auto selectedLanguage = std::find(languages.begin(), languages.end(), preference);
-            const int current = selectedLanguage == languages.end() ? 0 : selectedLanguage - languages.begin();
-            choice(list, id, "Language", options, current, [this, id, &preference, languages](int index) {
-                preference = languages[index];
-                detailsFocus = id;
-                savePreferences();
-                dirty = true;
-            }, subtitles ? "Preferred subtitle language" : "Preferred audio language");
-        }
-        if (descriptions.empty())
+        const int current = std::find(languages.begin(), languages.end(), preference) - languages.begin();
+        const std::string heading = subtitles ? "Preferred subtitle language" : "Preferred audio language";
+        auto* view = button(actions, id, title + " · " + (current == 0 ? "Default" : options[current]),
+            [this, id, heading, &preference, options, current, languages] {
+                auto* picker = new Dropdown(heading, options, [this, id, &preference, languages](int index) {
+                    preference = languages[index];
+                    detailsFocus = id;
+                    savePreferences();
+                    dirty = true;
+                }, current);
+                Application::pushActivity(new Activity(picker));
+            });
+        view->setMaxWidth(248);
+        view->setAccessibilityLabel(heading);
+        view->setAccessibilityValue(options[current]);
+        if (options.size() == 1)
+            view->setState(ButtonState::DISABLED);
+    }
+
+    void trackList(Box* list, const std::string& title, const std::vector<jellyfin::MediaTrack>& tracks)
+    {
+        list->addView(cadran::kit::display(title, 23));
+        if (tracks.empty())
             list->addView(cadran::kit::label("No tracks in this version.", 17, "cadran/text2"));
-        for (const auto& description : descriptions)
+        for (const auto& track : tracks) {
+            const auto language = track.language.empty() ? "Unknown language" : track.language;
+            auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
+            if (!track.codec.empty())
+                description += " · " + track.codec;
             list->addView(cadran::kit::label(description, 17, "cadran/text2"));
+        }
     }
 
     void settingsScreen()
