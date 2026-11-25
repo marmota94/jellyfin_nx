@@ -39,11 +39,15 @@ resources bundled inside it.
    path such as `/jellyfin`. A hostname uses HTTPS automatically. Enter your
    password with the masked keyboard, then select **Sign in**. Leave the
    password blank if your Jellyfin account has no password.
-3. Open a library to browse its posters. Use **Search** to find titles inside
+3. Home shows your Jellyfin profile, server, and libraries in the sidebar.
+   Explore Continue Watching, Recent Movies, Recent Series, and Favorites as
+   poster shelves. Select a title to open its details or browse its seasons.
+4. Open a library to browse its posters. Use **Search** to find titles inside
    the current folder or its subfolders and **L/R** to change pages. Select
    a poster to open a folder, season, or title details. **B** goes up a level.
-4. Open **Settings** from **Your libraries** to change the number of titles per
-   page, check the server connection, or sign out. Press **+** to exit.
+5. Open **Settings** at the bottom of the sidebar to change the number of titles
+   per page, check the server connection, or sign out. **About** shows app and
+   server versions. Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
 Sign-in uses HTTPS. The app saves the server, account name, and Jellyfin session

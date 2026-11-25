@@ -25,6 +25,11 @@
 namespace {
 using namespace aurore;
 
+#ifndef JELLYFIN_NX_VERSION
+#define JELLYFIN_NX_VERSION "0.1.0"
+#endif
+constexpr char AppVersion[] = JELLYFIN_NX_VERSION;
+
 std::string makeDeviceId()
 {
     std::array<unsigned char, 16> bytes{};
@@ -58,15 +63,27 @@ std::string itemKind(const jellyfin::Item& item)
     if (item.collection == "movies") return "Movies";
     if (item.collection == "tvshows") return "TV series";
     if (item.collection == "music") return "Music";
+    if (item.collection == "musicvideos") return "Music videos";
+    if (item.collection == "livetv") return "Live TV";
+    if (item.collection == "playlists") return "Playlists";
     if (item.collection == "boxsets" || item.type == "BoxSet") return "Collection";
     if (item.collection == "homevideos") return "Photos and videos";
     if (item.type == "MusicAlbum") return "Album";
     if (item.type == "MusicArtist") return "Artist";
-    if (item.type == "CollectionFolder" || item.type.empty()) return "Library";
+    if (item.type == "CollectionFolder" || item.type == "UserView" || item.type.empty()) return "Library";
     return item.type;
 }
 
-enum class Screen { Login, Home, Browse, Details, Settings };
+const char* libraryIcon(const jellyfin::Item& item)
+{
+    if (item.collection == "tvshows" || item.collection == "livetv" || item.name == "Live TV") return "tv";
+    if (item.collection == "movies") return "file";
+    if (item.collection == "music" || item.collection == "musicvideos") return "activity";
+    if (item.collection == "playlists" || item.collection == "boxsets" || item.name == "Playlists") return "list";
+    return "folder";
+}
+
+enum class Screen { Login, Home, Browse, Details, Settings, About };
 enum class Operation { Check, SignIn, Libraries, Browse, SignOut };
 
 struct Reply {
@@ -134,15 +151,35 @@ public:
     {
         if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             complete(job.get());
+        if (homeJob.valid() && homeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            if (screen == Screen::Home && homeFocus.empty())
+                if (auto* focus = Application::getCurrentFocus())
+                    homeFocus = focus->getId();
+            try {
+                auto feed = homeJob.get();
+                if (homeToken == session.token)
+                    dashboard = std::move(feed);
+            } catch (const std::exception&) {
+                if (homeToken == session.token)
+                    dashboardNotice = "Could not load the home shelves. Refresh to try again.";
+            }
+            if (homeToken != session.token && !session.token.empty() && !libraryPage.items.empty())
+                loadDashboard();
+            if (screen == Screen::Home)
+                dirty = true;
+        }
         if (dirty)
             render();
-        posters.tick(session);
+        if (!homeJob.valid() || !job.valid())
+            posters.tick(session);
     }
 
     void wait()
     {
         if (job.valid())
             job.wait();
+        if (homeJob.valid())
+            homeJob.wait();
         posters.wait();
     }
 
@@ -167,6 +204,12 @@ private:
     std::string saveWarning;
     jellyfin::Session session;
     jellyfin::Page libraryPage;
+    std::future<jellyfin::HomeFeed> homeJob;
+    std::optional<jellyfin::HomeFeed> dashboard;
+    std::string homeToken;
+    std::string dashboardNotice;
+    std::string homeFocus;
+    std::string selectedHomeTile;
     jellyfin::Page itemPage;
     jellyfin::Item selected;
     std::vector<Folder> folders;
@@ -250,6 +293,7 @@ private:
                 break;
             case Operation::Libraries:
                 libraryPage = std::move(reply.page);
+                loadDashboard();
                 break;
             case Operation::Browse:
                 itemPage = std::move(reply.page);
@@ -269,6 +313,10 @@ private:
         loginError = false;
         folders.clear();
         libraryPage = {};
+        dashboard.reset();
+        dashboardNotice.clear();
+        homeFocus.clear();
+        selectedHomeTile.clear();
         itemPage = {};
         selected = {};
         restoreItem.clear();
@@ -334,6 +382,21 @@ private:
         run(Operation::Libraries, "Loading libraries…", [connection = session](Reply& reply) {
             reply.page = jellyfin::libraries(connection);
         });
+    }
+
+    void loadDashboard()
+    {
+        if (homeJob.valid())
+            return;
+        dashboardNotice.clear();
+        try {
+            homeToken = session.token;
+            homeJob = std::async(std::launch::async, [connection = session] {
+                return jellyfin::homeFeed(connection);
+            });
+        } catch (const std::exception&) {
+            dashboardNotice = "Could not load the home shelves. Refresh to try again.";
+        }
     }
 
     void signOut()
@@ -405,6 +468,17 @@ private:
         loadItems();
     }
 
+    void openTitle(const jellyfin::Item& item)
+    {
+        if (item.folder) {
+            openFolder(item);
+        } else {
+            selected = item;
+            screen = Screen::Details;
+            dirty = true;
+        }
+    }
+
     void back()
     {
         if (job.valid())
@@ -412,14 +486,21 @@ private:
         message.clear();
         dirty = true;
         if (screen == Screen::Details) {
-            restoreItem = selected.id;
-            screen = Screen::Browse;
-        } else if (screen == Screen::Settings) {
+            if (folders.empty()) {
+                homeFocus = std::exchange(selectedHomeTile, {});
+                screen = Screen::Home;
+            } else {
+                restoreItem = selected.id;
+                screen = Screen::Browse;
+            }
+        } else if (screen == Screen::Settings || screen == Screen::About) {
+            homeFocus = screen == Screen::Settings ? "settings" : "about";
             screen = Screen::Home;
         } else if (screen == Screen::Browse) {
             restoreItem = folders.back().id;
             folders.pop_back();
             if (folders.empty()) {
+                homeFocus = selectedHomeTile.empty() ? "library-" + restoreItem : std::exchange(selectedHomeTile, {});
                 screen = Screen::Home;
                 loadFailed = false;
             } else {
@@ -476,16 +557,17 @@ private:
         return box;
     }
 
-    Box* scroll(ScrollingBehavior behavior = ScrollingBehavior::CENTERED)
+    Box* scroll(Box* parent, ScrollingBehavior behavior = ScrollingBehavior::CENTERED)
     {
         auto* viewport = new ScrollingFrame();
         viewport->setGrow(1);
+        viewport->setShrink(1);
         viewport->setScrollingBehavior(behavior);
         auto* list = new Box(Axis::COLUMN);
         list->setGap(10);
         list->setPadding(8, 12, 12, 8);
         viewport->setContentView(list);
-        body->addView(viewport);
+        parent->addView(viewport);
         return list;
     }
 
@@ -599,38 +681,166 @@ private:
             preferred = form->getView(std::exchange(loginFocus, nullptr));
     }
 
+    void homeShelf(Box* column, const char* id, const char* title, const char* empty,
+                   const jellyfin::Shelf& shelf)
+    {
+        auto* section = new Box(Axis::COLUMN);
+        section->setId(std::string("home-shelf-") + id);
+        section->setGap(10);
+        column->addView(section);
+        section->addView(cadran::kit::display(title, 22));
+
+        if (shelf.items.empty()) {
+            section->addView(cadran::kit::label(shelf.unavailable ? "Unavailable. Refresh to try again." : empty,
+                                                16, "cadran/text2"));
+            return;
+        }
+        auto* tiles = row(section);
+        for (const auto& item : shelf.items) {
+            const std::string tileId = std::string("home-") + id + "-" + item.id;
+            const auto subtitle = !item.seriesName.empty() ? item.seriesName :
+                item.year ? std::to_string(item.year) : itemKind(item);
+            auto* tile = posters.add(tiles, item, subtitle, [this, item, tileId](View*) {
+                if (!job.valid()) {
+                    selectedHomeTile = tileId;
+                    openTitle(item);
+                }
+                return true;
+            }, true);
+            tile->setId(tileId);
+        }
+    }
+
     void homeScreen()
     {
-        label(body, "Your libraries", 34);
-        auto* actions = row(body);
-        button(actions, "settings", "Settings", [this] {
+        auto* layout = row(body);
+        layout->setGrow(1);
+        layout->setAlignItems(AlignItems::STRETCH);
+        layout->setGap(24);
+
+        auto* rail = cadran::kit::card(false, false);
+        rail->setWidth(262);
+        rail->setShrink(0);
+        rail->setPadding(14, 12, 12, 12);
+        rail->setGap(9);
+        layout->addView(rail);
+
+        auto* profile = row(rail);
+        profile->setGap(10);
+        profile->setAlignItems(AlignItems::CENTER);
+        auto* avatar = new Image();
+        avatar->setId("profile-avatar");
+        avatar->setDimensions(42, 42);
+        avatar->setCornerRadius(21);
+        avatar->setScalingType(ImageScalingType::FILL);
+        if (dashboard && PosterGallery::loadImage(avatar, dashboard->avatar)) {
+            profile->addView(avatar);
+        } else {
+            delete avatar;
+            auto* fallback = new Box(Axis::COLUMN);
+            fallback->setDimensions(42, 42);
+            fallback->setShrink(0);
+            fallback->setCornerRadius(21);
+            fallback->setThemeColor("backgroundColor", "cadran/surf2");
+            fallback->setAlignItems(AlignItems::CENTER);
+            fallback->setJustifyContent(JustifyContent::CENTER);
+            fallback->addView(cadran::kit::icon("user", 23, "cadran/teal"));
+            profile->addView(fallback);
+        }
+
+        auto* identity = new Box(Axis::COLUMN);
+        identity->setGrow(1);
+        identity->setShrink(1);
+        profile->addView(identity);
+        label(identity, username, 19)->setSingleLine(true);
+        auto* serverRow = row(identity);
+        serverRow->setGap(5);
+        serverRow->setAlignItems(AlignItems::CENTER);
+        serverRow->addView(cadran::kit::icon("server", 15, "cadran/text2"));
+        const auto address = session.server.substr(session.server.find("://") + 3);
+        auto* serverName = label(serverRow, dashboard && !dashboard->serverName.empty() ? dashboard->serverName : address, 15);
+        serverName->setShrink(1);
+        serverName->setSingleLine(true);
+        if (dashboard && !dashboard->serverVersion.empty())
+            identity->addView(cadran::kit::label("Jellyfin " + dashboard->serverVersion, 14, "cadran/text2"));
+
+        auto* title = cadran::kit::label("Libraries", 15, "cadran/text2");
+        cadran::kit::set_kicker(title, "Libraries");
+        rail->addView(title);
+        auto* libraries = scroll(rail, ScrollingBehavior::NATURAL);
+        libraries->getParent()->setAccessibilityLabel("Libraries");
+        libraries->setPadding(4, 8, 4, 4);
+        libraries->setGap(0);
+        for (const auto& item : libraryPage.items) {
+            auto* tile = cell(libraries, "library-" + item.id, item.name, "", [this, item] {
+                selectedHomeTile.clear();
+                openFolder(item);
+            });
+            cadran::List::row(tile, libraryIcon(item));
+            tile->setHeight(38);
+            tile->title->setFontSize(16);
+            if (!preferred || item.id == restoreItem)
+                preferred = tile;
+        }
+        restoreItem.clear();
+
+        auto* settings = cell(rail, "settings", "Settings", "", [this] {
             message.clear();
             screen = Screen::Settings;
             dirty = true;
         });
-        button(actions, "refresh", loadFailed ? "Retry" : "Refresh", [this] { loadLibraries(); });
+        cadran::List::row(settings, "settings");
+        settings->setHeight(38);
+        auto* about = cell(rail, "about", "About", "", [this] {
+            message.clear();
+            screen = Screen::About;
+            dirty = true;
+        });
+        cadran::List::row(about, "info");
+        about->setHeight(38);
+        rail->addView(cadran::kit::label(std::string("Jellyfin NX  v") + AppVersion, 14, "cadran/text2"));
+
+        auto* dashboardPane = new Box(Axis::COLUMN);
+        dashboardPane->setGrow(1);
+        dashboardPane->setShrink(1);
+        dashboardPane->setGap(12);
+        layout->addView(dashboardPane);
+        auto* heading = row(dashboardPane);
+        heading->setJustifyContent(JustifyContent::SPACE_BETWEEN);
+        heading->setAlignItems(AlignItems::CENTER);
+        heading->addView(cadran::kit::display("Home", 32));
+        button(heading, "refresh", loadFailed ? "Retry" : "Refresh", [this] { loadLibraries(); });
+
         if (!saveWarning.empty())
-            label(body, saveWarning);
+            label(dashboardPane, saveWarning, 17);
         if (!message.empty())
-            label(body, message);
-        if (libraryPage.items.empty()) {
-            if (!job.valid() && !loadFailed)
-                label(body, "Your account has no visible libraries.");
-            return;
+            label(dashboardPane, message, 17);
+        if (!dashboardNotice.empty())
+            label(dashboardPane, dashboardNotice, 17);
+        if (!dashboard) {
+            if (homeJob.valid())
+                label(dashboardPane, "Loading your shelves…", 17);
+            else if (!job.valid() && !loadFailed && dashboardNotice.empty())
+                label(dashboardPane, "There are no titles to show.", 17);
+        } else {
+            dashboardPane->setDefaultFocusedIndex(static_cast<int>(dashboardPane->getChildren().size()));
+            auto* shelves = scroll(dashboardPane);
+            shelves->getParent()->setAccessibilityLabel("Home shelves");
+            shelves->setPadding(8, 8, 16, 8);
+            shelves->setGap(24);
+            posters.setViewport(static_cast<ScrollingFrame*>(shelves->getParent()), true);
+            homeShelf(shelves, "resume", "Continue Watching", "Titles you start on Jellyfin appear here.", dashboard->resume);
+            homeShelf(shelves, "recent-movies", "Recent Movies", "No recent movies.", dashboard->movies);
+            homeShelf(shelves, "recent-series", "Recent Series", "No recent series.", dashboard->series);
+            if (!dashboard->favorites.items.empty() || dashboard->favorites.unavailable)
+                homeShelf(shelves, "favorites", "Favorites", "", dashboard->favorites);
         }
 
-        auto* list = scroll();
-        auto* card = new cadran::Card();
-        list->addView(card);
-        for (const auto& item : libraryPage.items) {
-            auto kind = itemKind(item);
-            auto* view = cell(card, "library-" + item.id, item.name,
-                              (kind == item.name ? "" : kind + "  ") + std::string("›"),
-                              [this, item] { openFolder(item); });
-            if (!preferred || item.id == restoreItem)
-                preferred = view;
+        if (!homeFocus.empty()) {
+            if (auto* restored = body->getView(homeFocus))
+                preferred = restored;
+            homeFocus.clear();
         }
-        restoreItem.clear();
     }
 
     void browseScreen()
@@ -674,7 +884,7 @@ private:
         label(body, std::to_string(folder.start + 1) + "–" +
                     std::to_string(folder.start + static_cast<int>(itemPage.items.size())) +
                     " of " + std::to_string(itemPage.total) + " titles", 18);
-        auto* list = scroll();
+        auto* list = scroll(body);
         list->setGap(PosterGallery::Gap);
         posters.setViewport(static_cast<ScrollingFrame*>(list->getParent()));
         Box* posterRow = nullptr;
@@ -685,15 +895,8 @@ private:
             const auto kind = itemKind(item);
             const auto detail = item.year ? kind + "  ·  " + std::to_string(item.year) : kind;
             auto* view = posters.add(posterRow, item, detail, [this, item](View*) {
-                if (!job.valid()) {
-                    if (item.folder)
-                        openFolder(item);
-                    else {
-                        selected = item;
-                        screen = Screen::Details;
-                        dirty = true;
-                    }
-                }
+                if (!job.valid())
+                    openTitle(item);
                 return true;
             });
             if (!preferred || item.id == restoreItem)
@@ -707,8 +910,8 @@ private:
         label(body, selected.name, 34)->setSingleLine(true);
         const auto year = selected.year ? "  ·  " + std::to_string(selected.year) : "";
         label(body, itemKind(selected) + year);
-        preferred = button(row(body), "back", "Back to titles", [this] { back(); });
-        auto* overview = scroll(ScrollingBehavior::NATURAL);
+        preferred = button(row(body), "back", folders.empty() ? "Back to Home" : "Back to titles", [this] { back(); });
+        auto* overview = scroll(body, ScrollingBehavior::NATURAL);
         label(overview, selected.overview.empty() ? "No description is available." : selected.overview);
     }
 
@@ -739,18 +942,37 @@ private:
             label(body, message);
     }
 
+    void aboutScreen()
+    {
+        body->addView(cadran::kit::display("About Jellyfin NX", 34));
+        auto* card = cadran::kit::top_card(false);
+        card->setGap(10);
+        body->addView(card);
+        card->addView(cadran::kit::kicker("info", "Nintendo Switch homebrew"));
+        card->addView(cadran::kit::display(std::string("Jellyfin NX  v") + AppVersion, 24));
+        card->addView(cadran::kit::label("Browse your Jellyfin libraries with a controller or touch.", 18));
+        if (dashboard && !dashboard->serverVersion.empty())
+            card->addView(cadran::kit::label("Connected to Jellyfin " + dashboard->serverVersion, 17, "cadran/text2"));
+        preferred = button(row(body), "back", "Back to Home", [this] { back(); });
+    }
+
     void render()
     {
         dirty = false;
         preferred = nullptr;
         posters.resetViews();
         body->clearViews();
+        if (screen == Screen::Home)
+            body->setPadding(16, 32, 16, 32);
+        else
+            body->setPadding(28, 48, 22, 48);
         switch (screen) {
             case Screen::Login: loginScreen(); break;
             case Screen::Home: homeScreen(); break;
             case Screen::Browse: browseScreen(); break;
             case Screen::Details: detailsScreen(); break;
             case Screen::Settings: settingsScreen(); break;
+            case Screen::About: aboutScreen(); break;
         }
         frame->setActionAvailable(BUTTON_B, !job.valid() && screen != Screen::Login && screen != Screen::Home);
         frame->setActionAvailable(BUTTON_LB, canTurnPage(-1));

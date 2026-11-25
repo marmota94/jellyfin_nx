@@ -14,6 +14,7 @@ add_subdirectory("${AURORE_LIBRARY}" aurore)
 add_executable(jellyfin_nx source/main.cpp source/jellyfin.cpp
     "${AURORE_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
 target_compile_features(jellyfin_nx PRIVATE cxx_std_23)
+target_compile_definitions(jellyfin_nx PRIVATE JELLYFIN_NX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(jellyfin_nx PRIVATE Aurore::aurore curl z nx)
 
 set(ROMFS "${CMAKE_CURRENT_BINARY_DIR}/resources")

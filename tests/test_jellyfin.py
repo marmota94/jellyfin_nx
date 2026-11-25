@@ -48,27 +48,35 @@ class Jellyfin(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def reply_image(self, colors):
+        data = poster_png(*colors)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         path = urlsplit(self.path)
         if path.path == "/jellyfin/System/Info/Public":
-            return self.reply(200, {"ProductName": "Jellyfin Server"})
+            return self.reply(200, {"ProductName": "Jellyfin Server", "ServerName": "Mock Cinema", "Version": "10.11.0"})
         if not self.authenticated():
             return self.reply(401)
 
         query = parse_qs(path.query)
-        posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107)}
+        posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107),
+                   "show-1": (21, 90, 122)}
+        if path.path == "/jellyfin/Users/viewer-id/Images/Primary":
+            assert query["maxWidth"] == ["96"] and query["maxHeight"] == ["96"]
+            if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
+                return self.reply(404)
+            return self.reply_image((34, 90, 156))
         poster_id = path.path.removeprefix("/jellyfin/Items/").removesuffix("/Images/Primary")
         if path.path.endswith("/Images/Primary") and poster_id in posters:
             assert query["tag"] == ["mock-cover"]
             assert query["maxWidth"] == ["240"] and query["maxHeight"] == ["360"]
             assert "image/png" in self.headers["Accept"]
-            data = poster_png(*posters[poster_id])
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
+            return self.reply_image(posters[poster_id])
         if path.path.endswith("/Images/Primary"):
             return self.reply(404)
 
@@ -81,7 +89,50 @@ class Jellyfin(BaseHTTPRequestHandler):
             ]
             return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
 
+        if path.path == "/jellyfin/UserItems/Resume":
+            assert query["MediaTypes"] == ["Video"]
+            assert query["Limit"] == ["5"] and query["EnableUserData"] == ["true"]
+            entries = [
+                item("episode-1", "The First Episode", "Episode", SeriesId="show-1", SeriesName="Example Show",
+                     SeriesPrimaryImageTag="mock-cover", UserData={"PlayedPercentage": 42}),
+                item("movie-03", "Movie 03", "Movie", RunTimeTicks=10000, UserData={"PlaybackPositionTicks": 2700},
+                     ImageTags={"Primary": "mock-cover"}),
+            ]
+            return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
+
+        if path.path == "/jellyfin/Items/Latest":
+            assert query["GroupItems"] == ["false"]
+            if query["IncludeItemTypes"] == ["Movie"]:
+                assert query["Limit"] == ["5"]
+                return self.reply(200, [
+                    item("movie-01", "Movie 01", "Movie", ImageTags={"Primary": "mock-cover"}),
+                    item("movie-03", "Movie 03", "Movie", ImageTags={"Primary": "mock-cover"}),
+                ])
+            if query["IncludeItemTypes"] == ["Series"]:
+                assert query["Limit"] == ["5"]
+                if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
+                    return self.reply(503)
+                return self.reply(200, [
+                    item("show-1", "Example Show", "Series", ImageTags={"Primary": "mock-cover"}),
+                    item("show-2", "Another Series", "Series"),
+                    item("show-3", "Third Series", "Series"),
+                ])
+            assert query["IncludeItemTypes"] == ["Series,Episode"] and query["Limit"] == ["20"]
+            return self.reply(200, [
+                item("episode-2", "Second Episode", "Episode", SeriesId="show-1", SeriesName="Example Show",
+                     SeriesPrimaryImageTag="mock-cover"),
+                item("show-1", "Example Show", "Series", ImageTags={"Primary": "mock-cover"}),
+                item("show-2", "Another Series", "Series"),
+            ])
+
         assert path.path == "/jellyfin/Items", self.path
+        if query.get("IsFavorite") == ["true"]:
+            assert query["Recursive"] == ["true"] and query["Limit"] == ["5"]
+            if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
+                return self.reply(503)
+            entries = [item("movie-05", "Movie 05", "Movie", ImageTags={"Primary": "mock-cover"})]
+            return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
+
         children = {
             "movies": [item(f"movie-{n:02}", f"Movie {n:02}", "Movie", ProductionYear=2024,
                             Overview="A film description.",

@@ -55,6 +55,30 @@ int main(int argc, char** argv)
     assert(libraries.items[0].collection == "movies");
     assert(libraries.items[1].collection == "tvshows");
 
+    const auto home = jellyfin::homeFeed(session);
+    assert(home.serverName == "Mock Cinema" && home.serverVersion == "10.11.0");
+    assert(home.avatar.starts_with("\x89PNG"));
+    assert(!home.resume.unavailable && home.resume.items.size() == 2);
+    const auto& episode = home.resume.items[0];
+    assert(episode.id == "episode-1" && episode.seriesName == "Example Show");
+    assert(episode.posterId == "show-1" && episode.posterTag == "mock-cover" && episode.progress == 42);
+    assert(home.resume.items[1].progress == 27);
+    assert(jellyfin::poster(session, episode.posterId, episode.posterTag).starts_with("\x89PNG"));
+    assert(!home.movies.unavailable && home.movies.items.size() == 2 && home.movies.items[0].id == "movie-01");
+    assert(!home.series.unavailable && home.series.items.size() == 3);
+    assert(home.series.items[0].id == "show-1" && home.series.items[0].type == "Series");
+    assert(home.series.items[0].folder && home.series.items[0].posterTag == "mock-cover");
+    assert(home.series.items[1].id == "show-2" && home.series.items[2].id == "show-3");
+    assert(!home.favorites.unavailable && home.favorites.items.size() == 1 && home.favorites.items[0].id == "movie-05");
+
+    auto incompleteSession = session;
+    incompleteSession.deviceId = "test-failing-shelf";
+    const auto incomplete = jellyfin::homeFeed(incompleteSession);
+    assert(incomplete.avatar.empty());
+    assert(incomplete.favorites.unavailable && incomplete.favorites.items.empty());
+    assert(!incomplete.resume.unavailable && !incomplete.movies.unavailable && !incomplete.series.unavailable);
+    assert(incomplete.series.items.size() == 2);
+
     const auto movies = jellyfin::children(session, "movies", 0, 30);
     assert(movies.items.size() == 30 && movies.total == 31);
     assert(movies.items[0].name == "Movie 01" && movies.items[0].overview == "A film description.");

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <aurore.hpp>
+#include <aurore/cadran/ui/cadran_kit.hpp>
 #include <aurore/cadran/view/cadran_icon.hpp>
 #include <stb_image.h>
 
@@ -16,19 +17,27 @@ class PosterGallery {
 public:
     static constexpr int Columns = 6;
     static constexpr int Gap = 14;
+    static constexpr int CompactTileWidth = 156;
+    static constexpr int CompactTileHeight = 240;
 
     aurore::Box* add(aurore::Box* row, const jellyfin::Item& item, const std::string& subtitle,
-                     aurore::ActionListener open)
+                     aurore::ActionListener open, bool compact = false)
     {
         using namespace aurore;
+        const int tileWidth = compact ? CompactTileWidth : 180;
+        const int artHeight = compact ? 176 : 228;
+        const int progress = compact ? std::clamp(item.progress, 0, 100) : 0;
         auto* tile = new Box(Axis::COLUMN);
         tile->setId("item-" + item.id);
-        tile->setDimensions(180, TileHeight);
+        tile->setDimensions(tileWidth, compact ? CompactTileHeight : TileHeight);
         tile->setShrink(0);
         tile->setPadding(8);
         tile->setGap(4);
         tile->setFocusable(true);
-        tile->setAccessibilityLabel(item.name + ", " + subtitle);
+        auto description = item.name + ", " + subtitle;
+        if (progress > 0)
+            description += ", " + std::to_string(progress) + "% watched";
+        tile->setAccessibilityLabel(description);
         tile->setCornerRadius(10);
         tile->setHighlightCornerRadius(10);
         tile->setHideHighlightBackground(true);
@@ -38,7 +47,7 @@ public:
         row->addView(tile);
 
         auto* art = new Box(Axis::COLUMN);
-        art->setHeight(228);
+        art->setHeight(artHeight);
         art->setShrink(0);
         art->setCornerRadius(6);
         art->setThemeColor("backgroundColor", "cadran/surf2");
@@ -54,36 +63,66 @@ public:
 
         auto* image = new Image();
         image->setId("poster-" + item.id);
-        image->setDimensions(164, 228);
+        image->setDimensions(tileWidth - 16, artHeight);
         image->setScalingType(ImageScalingType::FIT);
         image->setVisibility(Visibility::GONE);
         art->addView(image);
 
+        if (progress > 0) {
+            auto* bar = new cadran::kit::Bar();
+            bar->setHeight(6);
+            bar->setPositionType(PositionType::ABSOLUTE);
+            bar->setPositionLeft(6);
+            bar->setPositionRight(6);
+            bar->setPositionBottom(6);
+            bar->set(static_cast<float>(progress) / 100.0f);
+            art->addView(bar);
+        }
+
         auto* name = new Label();
         name->setText(item.name);
-        name->setFontSize(18);
+        name->setFontSize(compact ? 16 : 18);
         name->setHeight(22);
         name->setSingleLine(true);
         tile->addView(name);
 
         auto* detail = new Label();
         detail->setText(subtitle);
-        detail->setFontSize(14);
+        detail->setFontSize(compact ? 13 : 14);
         detail->setHeight(18);
         detail->setSingleLine(true);
         detail->setThemeColor("textColor", "cadran/text2");
         tile->addView(detail);
 
-        tiles.push_back({item.id, item.posterTag, image, placeholder});
+        tiles.push_back({item.posterId.empty() ? item.id : item.posterId, item.posterTag, image, placeholder});
         return tile;
     }
 
-    void setViewport(aurore::ScrollingFrame* view) { viewport = view; }
+    void setViewport(aurore::ScrollingFrame* view, bool dashboard = false)
+    {
+        viewport = view;
+        dashboardShelves = dashboard;
+    }
 
     void resetViews()
     {
         viewport = nullptr;
+        dashboardShelves = false;
         tiles.clear();
+    }
+
+    static bool loadImage(aurore::Image* image, const std::string& data)
+    {
+        if (data.empty() || data.size() > 1024 * 1024)
+            return false;
+        const auto* bytes = reinterpret_cast<const unsigned char*>(data.data());
+        int width, height, channels;
+        // Bound decoded textures even if the server ignores the thumbnail dimensions.
+        if (!stbi_info_from_memory(bytes, static_cast<int>(data.size()), &width, &height, &channels) ||
+            width <= 0 || height <= 0 || width > 480 || height > 480)
+            return false;
+        image->setImageFromMem(bytes, static_cast<int>(data.size()));
+        return image->getTexture() != 0;
     }
 
     void forgetSession()
@@ -111,23 +150,28 @@ public:
         if (!viewport || viewport->getHeight() <= 0 || session.token.empty())
             return;
 
-        const auto offset = std::max(0.0f, viewport->getContentOffsetY());
-        const auto first = static_cast<size_t>(offset / RowHeight);
-        const auto last = static_cast<size_t>((offset + viewport->getHeight()) / RowHeight);
-        for (size_t i = 0; i < tiles.size(); ++i) {
-            auto& tile = tiles[i];
-            const auto row = i / Columns;
-            if ((row + 2 < first || row > last + 2) && tile.image->getTexture()) {
-                tile.image->clear();
-                tile.image->setVisibility(aurore::Visibility::GONE);
-                tile.placeholder->setVisibility(aurore::Visibility::VISIBLE);
-                tile.loaded = false;
+        size_t start = 0;
+        size_t end = tiles.size();
+        if (!dashboardShelves) {
+            const auto offset = std::max(0.0f, viewport->getContentOffsetY());
+            const auto first = static_cast<size_t>(offset / RowHeight);
+            const auto last = static_cast<size_t>((offset + viewport->getHeight()) / RowHeight);
+            for (size_t i = 0; i < tiles.size(); ++i) {
+                auto& tile = tiles[i];
+                const auto row = i / Columns;
+                if ((row + 2 < first || row > last + 2) && tile.image->getTexture()) {
+                    tile.image->clear();
+                    tile.image->setVisibility(aurore::Visibility::GONE);
+                    tile.placeholder->setVisibility(aurore::Visibility::VISIBLE);
+                    tile.loaded = false;
+                }
             }
+            // Load visible rows first. The next row can wait for unfinished visible artwork.
+            start = first * Columns;
+            end = std::min(tiles.size(), (last + 2) * Columns);
         }
 
-        // Load visible rows first. The next row can wait for unfinished visible artwork.
-        const auto end = std::min(tiles.size(), (last + 2) * Columns);
-        for (size_t i = first * Columns; i < end; ++i) {
+        for (size_t i = start; i < end; ++i) {
             auto& tile = tiles[i];
             if (tile.loaded || tile.tag.empty())
                 continue;
@@ -179,22 +223,14 @@ private:
     static void show(Tile& tile, const std::string& data)
     {
         tile.loaded = true;
-        if (data.empty())
-            return;
-        const auto* bytes = reinterpret_cast<const unsigned char*>(data.data());
-        int width, height, channels;
-        // Bound decoded textures even if the server ignores the thumbnail dimensions.
-        if (!stbi_info_from_memory(bytes, static_cast<int>(data.size()), &width, &height, &channels) ||
-            width <= 0 || height <= 0 || width > 480 || height > 480)
-            return;
-        tile.image->setImageFromMem(bytes, static_cast<int>(data.size()));
-        if (tile.image->getTexture()) {
+        if (loadImage(tile.image, data)) {
             tile.placeholder->setVisibility(aurore::Visibility::GONE);
             tile.image->setVisibility(aurore::Visibility::VISIBLE);
         }
     }
 
     aurore::ScrollingFrame* viewport = nullptr;
+    bool dashboardShelves = false;
     std::vector<Tile> tiles;
     std::deque<Entry> cache;
     std::future<std::string> job;

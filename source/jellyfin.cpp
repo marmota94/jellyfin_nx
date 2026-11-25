@@ -116,11 +116,12 @@ std::string transfer(const Session& session, const std::string& target, const st
     return std::move(response.body);
 }
 
-Json request(const Session& session, const std::string& target, const std::string* post = nullptr)
+Json request(const Session& session, const std::string& target, const std::string* post = nullptr,
+             bool expectArray = false)
 {
     auto document = Json::parse(transfer(session, target, post, "Accept: application/json", MaxResponse),
                                 nullptr, false);
-    if (!document.is_object())
+    if (expectArray ? !document.is_array() : !document.is_object())
         throw Error("The server did not return valid Jellyfin JSON.");
     return document;
 }
@@ -138,15 +139,17 @@ int getNumber(const Json& object, const char* key)
            *field >= 0 && *field <= 1000000000 ? field->get<int>() : 0;
 }
 
-Page readPage(const Json& document)
+double getTicks(const Json& object, const char* key)
 {
-    auto entries = document.find("Items");
-    if (entries == document.end() || !entries->is_array())
-        throw Error("The server did not return a Jellyfin library list.");
+    const auto field = object.find(key);
+    return field != object.end() && field->is_number_integer() && *field >= 0
+        ? field->get<double>() : 0;
+}
 
-    Page page;
-    page.total = getNumber(document, "TotalRecordCount");
-    for (const auto& entry : *entries) {
+std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
+{
+    std::vector<Item> items;
+    for (const auto& entry : entries) {
         if (!entry.is_object())
             continue;
         Item item;
@@ -157,17 +160,59 @@ Page readPage(const Json& document)
         item.type = getText(entry, "Type");
         item.collection = getText(entry, "CollectionType");
         item.overview = getText(entry, "Overview");
+        item.seriesName = getText(entry, "SeriesName");
+        item.posterId = item.id;
+        item.year = getNumber(entry, "ProductionYear");
         const auto images = entry.find("ImageTags");
         if (images != entry.end() && images->is_object())
             item.posterTag = getText(*images, "Primary");
-        item.year = getNumber(entry, "ProductionYear");
+        const auto userData = entry.find("UserData");
+        if (userData != entry.end() && userData->is_object()) {
+            const auto percentage = userData->find("PlayedPercentage");
+            const auto duration = getTicks(entry, "RunTimeTicks");
+            const double progress = percentage != userData->end() && percentage->is_number()
+                ? percentage->get<double>()
+                : duration > 0 ? 100 * getTicks(*userData, "PlaybackPositionTicks") / duration : 0;
+            item.progress = static_cast<int>(std::clamp(progress, 0.0, 100.0));
+        }
+        if (item.type == "Episode") {
+            const auto seriesId = getText(entry, "SeriesId");
+            const auto seriesPoster = getText(entry, "SeriesPrimaryImageTag");
+            if (safeId(seriesId) && safeId(seriesPoster)) {
+                item.posterId = seriesId;
+                item.posterTag = seriesPoster;
+            }
+            // Recent TV includes existing shows that just received new episodes.
+            if (groupSeries) {
+                if (!safeId(seriesId) || item.seriesName.empty())
+                    continue;
+                item.id = seriesId;
+                item.name = item.seriesName;
+                item.seriesName.clear();
+                item.type = "Series";
+                item.overview.clear();
+                item.year = 0;
+                item.progress = 0;
+                item.posterId = seriesId;
+                item.posterTag = seriesPoster;
+            }
+        }
         const auto folder = entry.find("IsFolder");
         item.folder = (folder != entry.end() && folder->is_boolean() && folder->get<bool>()) ||
                       item.type == "Series" || item.type == "Season" || item.type == "MusicAlbum" ||
                       item.type == "MusicArtist" || item.type == "BoxSet" || item.type == "Playlist";
-        page.items.push_back(std::move(item));
+        if (!groupSeries || !std::ranges::any_of(items, [&](const Item& existing) { return existing.id == item.id; }))
+            items.push_back(std::move(item));
     }
-    return page;
+    return items;
+}
+
+Page readPage(const Json& document)
+{
+    const auto entries = document.find("Items");
+    if (entries == document.end() || !entries->is_array())
+        throw Error("The server did not return a Jellyfin library list.");
+    return {readItems(*entries), getNumber(document, "TotalRecordCount")};
 }
 
 } // namespace
@@ -307,6 +352,80 @@ void forgetLogin()
 Page libraries(const Session& session)
 {
     return readPage(request(session, "/UserViews?UserId=" + session.userId));
+}
+
+HomeFeed homeFeed(const Session& session)
+{
+    HomeFeed feed;
+    constexpr size_t shelfSize = 5;
+    const auto common = "UserId=" + session.userId +
+        "&Fields=Overview&EnableImages=true&EnableImageTypes=Primary";
+    auto load = [&](Shelf& shelf, auto fetch) {
+        try {
+            shelf.items = fetch();
+            if (shelf.items.size() > shelfSize)
+                shelf.items.resize(shelfSize);
+        } catch (const Error& error) {
+            if (error.status == 401)
+                throw;
+            shelf.unavailable = true;
+        }
+    };
+
+    load(feed.resume, [&] {
+        return readPage(request(session, "/UserItems/Resume?" + common +
+            "&Limit=5&MediaTypes=Video&EnableUserData=true&EnableTotalRecordCount=false")).items;
+    });
+    load(feed.movies, [&] {
+        return readItems(request(session, "/Items/Latest?" + common +
+            "&Limit=5&IncludeItemTypes=Movie&GroupItems=false", nullptr, true));
+    });
+    load(feed.series, [&] {
+        auto series = readItems(request(session, "/Items/Latest?" + common +
+            "&Limit=20&IncludeItemTypes=Series,Episode&GroupItems=false", nullptr, true), true);
+        if (series.size() < shelfSize) {
+            // Many recently added episodes may all belong to the same series.
+            try {
+                auto recentlyAdded = readItems(request(session, "/Items/Latest?" + common +
+                    "&Limit=5&IncludeItemTypes=Series&GroupItems=false", nullptr, true));
+                for (auto& item : recentlyAdded) {
+                    if (series.size() == shelfSize)
+                        break;
+                    if (!std::ranges::any_of(series, [&](const Item& recent) { return recent.id == item.id; }))
+                        series.push_back(std::move(item));
+                }
+            } catch (const Error& error) {
+                if (error.status == 401)
+                    throw;
+            }
+        }
+        return series;
+    });
+    load(feed.favorites, [&] {
+        return readPage(request(session, "/Items?" + common +
+            "&Limit=5&IsFavorite=true&Recursive=true&IncludeItemTypes=Movie,Series,Episode"
+            "&EnableTotalRecordCount=false")).items;
+    });
+
+    try {
+        Session connection;
+        connection.server = session.server;
+        const auto info = request(connection, "/System/Info/Public");
+        feed.serverName = getText(info, "ServerName");
+        feed.serverVersion = getText(info, "Version");
+    } catch (const Error&) {
+        // The dashboard can still show the saved server address.
+    }
+    if (safeId(session.userId) && session.userId != "." && session.userId != "..") {
+        try {
+            feed.avatar = transfer(session, "/Users/" + session.userId +
+                "/Images/Primary?maxWidth=96&maxHeight=96&quality=85&format=Jpg",
+                nullptr, "Accept: image/jpeg, image/png", 64 * 1024);
+        } catch (const Error&) {
+            // Jellyfin returns 404 for accounts without an avatar.
+        }
+    }
+    return feed;
 }
 
 Page children(const Session& session, const std::string& parent, int start, int limit,
