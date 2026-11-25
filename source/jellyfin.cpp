@@ -172,6 +172,13 @@ std::optional<std::uint64_t> getUnsigned(const Json& object, const char* key)
     return static_cast<std::uint64_t>(value);
 }
 
+std::optional<int> getIndex(const Json& object, const char* key)
+{
+    if (const auto index = getUnsigned(object, key); index && *index <= std::numeric_limits<int>::max())
+        return static_cast<int>(*index);
+    return std::nullopt;
+}
+
 MediaVersion readMediaVersion(const Json& source, const std::string& fallbackName)
 {
     MediaVersion version;
@@ -198,8 +205,7 @@ MediaVersion readMediaVersion(const Json& source, const std::string& fallbackNam
             continue;
 
         MediaTrack track;
-        if (const auto index = getUnsigned(stream, "Index"); index && *index <= std::numeric_limits<int>::max())
-            track.index = static_cast<int>(*index);
+        track.index = getIndex(stream, "Index").value_or(-1);
         track.title = getText(stream, "DisplayTitle");
         if (track.title.empty())
             track.title = getText(stream, "Title");
@@ -547,6 +553,17 @@ MediaDetails mediaDetails(const Session& session, const Item& item)
     result.overview = getText(document, "Overview");
     if (result.overview.empty())
         result.overview = item.overview;
+    result.seriesName = getText(document, "SeriesName");
+    if (result.seriesName.empty())
+        result.seriesName = item.seriesName;
+    result.seasonNumber = getIndex(document, "ParentIndexNumber");
+    result.episodeNumber = getIndex(document, "IndexNumber");
+    constexpr std::uint64_t ticksPerMinute = 600'000'000;
+    if (const auto ticks = getUnsigned(document, "RunTimeTicks"); ticks && *ticks > 0) {
+        const auto minutes = *ticks / ticksPerMinute + (*ticks % ticksPerMinute >= ticksPerMinute / 2);
+        if (minutes <= std::numeric_limits<int>::max())
+            result.runtimeMinutes = static_cast<int>(std::max<std::uint64_t>(1, minutes));
+    }
 
     if (const auto people = document.find("People"); people != document.end() && people->is_array()) {
         for (const auto& person : *people) {

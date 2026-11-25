@@ -124,14 +124,23 @@ class Jellyfin(BaseHTTPRequestHandler):
                 ]},
             ]
             return self.reply(200, item(item_id, f"Movie {number}", "Movie", Overview="A more complete synopsis.",
+                                        RunTimeTicks=75_600_000_000 if number == "01" else -1,
                                         People=[{"Type": "Actor", "Name": "Greta James", "Role": "Pilot"},
                                                 {"Type": "GuestStar", "Name": "Gita Singh"},
                                                 {"Type": "Director", "Name": "Ignored Director"}],
                                         MediaSources=versions))
         if path.path == "/jellyfin/Items/episode-1":
-            return self.reply(200, item("episode-1", "The First Episode", "Episode", Container="mkv", MediaStreams=[
+            if ('DeviceId="detail-retry-fixture"' in self.headers.get("Authorization", "") and
+                    not getattr(self.server, "episode_details_failed", False)):
+                self.server.episode_details_failed = True
+                return self.reply(503)
+            return self.reply(200, item("episode-1", "The First Episode", "Episode", Container="mkv",
+                                        SeriesName="Example Show", ParentIndexNumber=1, IndexNumber=3,
+                                        RunTimeTicks=25_800_000_000, People=[{"Type": "Actor", "Name": "Lee Reed"}],
+                                        MediaStreams=[
                 {"Type": "Video", "Index": 0, "Codec": "h264"},
-                {"Type": "Audio", "Index": -1, "Codec": "aac"},
+                {"Type": "Audio", "Index": -1, "Language": "eng", "Codec": "aac"},
+                {"Type": "Subtitle", "Index": 2, "Language": "spa", "Codec": "subrip"},
             ]))
         if path.path == "/jellyfin/UserViews":
             entries = [
@@ -146,6 +155,7 @@ class Jellyfin(BaseHTTPRequestHandler):
             assert query["Limit"] == ["5"] and query["EnableUserData"] == ["true"]
             entries = [
                 item("episode-1", "The First Episode", "Episode", SeriesId="show-1", SeriesName="Example Show",
+                     Overview="The crew investigates a new signal as an unexpected arrival changes their plans.",
                      SeriesPrimaryImageTag="mock-cover", UserData={"PlayedPercentage": 42}),
                 item("movie-03", "Movie 03", "Movie", RunTimeTicks=10000, UserData={"PlaybackPositionTicks": 2700},
                      ImageTags={"Primary": "mock-cover"}),

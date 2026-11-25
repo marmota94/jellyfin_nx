@@ -47,27 +47,7 @@ public:
         tile->registerClickAction(std::move(open));
         row->addView(tile);
 
-        auto* art = new Box(Axis::COLUMN);
-        art->setHeight(artHeight);
-        art->setShrink(0);
-        art->setCornerRadius(6);
-        art->setThemeColor("backgroundColor", "cadran/surf2");
-        art->setJustifyContent(JustifyContent::CENTER);
-        art->setAlignItems(AlignItems::CENTER);
-        tile->addView(art);
-
-        auto* placeholder = new CadranIcon();
-        placeholder->setIcon(item.folder ? "folder" : "file");
-        placeholder->setThemeColor("color", "cadran/text3");
-        placeholder->setDimensions(40, 40);
-        art->addView(placeholder);
-
-        auto* image = new Image();
-        image->setId("poster-" + item.id);
-        image->setDimensions(tileWidth - 16, artHeight);
-        image->setScalingType(ImageScalingType::FIT);
-        image->setVisibility(Visibility::GONE);
-        art->addView(image);
+        auto* art = addArtwork(tile, item, tileWidth - 16, artHeight, "poster-" + item.id, tile);
 
         if (progress > 0) {
             auto* bar = new cadran::kit::Bar();
@@ -95,8 +75,34 @@ public:
         detail->setThemeColor("textColor", "cadran/text2");
         tile->addView(detail);
 
-        tiles.push_back({item.posterId.empty() ? item.id : item.posterId, item.posterTag, tile, image, placeholder});
         return tile;
+    }
+
+    aurore::Box* addArtwork(aurore::Box* parent, const jellyfin::Item& item, int width, int height,
+                            const std::string& imageId, aurore::View* focus = nullptr)
+    {
+        using namespace aurore;
+        auto* art = new Box(Axis::COLUMN);
+        art->setDimensions(width, height);
+        art->setShrink(0);
+        art->setCornerRadius(6);
+        art->setThemeColor("backgroundColor", "cadran/surf2");
+        art->setJustifyContent(JustifyContent::CENTER);
+        art->setAlignItems(AlignItems::CENTER);
+        parent->addView(art);
+
+        auto* placeholder = cadran::kit::icon(item.folder ? "folder" : "file", 40, "cadran/text3");
+        art->addView(placeholder);
+
+        auto* image = new Image();
+        image->setId(imageId);
+        image->setDimensions(width, height);
+        image->setCornerRadius(6);
+        image->setScalingType(ImageScalingType::FIT);
+        image->setVisibility(Visibility::GONE);
+        art->addView(image);
+        tiles.push_back({item.posterId.empty() ? item.id : item.posterId, item.posterTag, focus, image, placeholder});
+        return art;
     }
 
     void setViewport(aurore::ScrollingFrame* view, bool dashboard = false)
@@ -184,12 +190,12 @@ public:
                 cache.push_back({std::move(pendingId), std::move(pendingTag), std::move(data)});
             }
         }
-        if (!viewport || viewport->getHeight() <= 0 || session.token.empty())
+        if ((viewport && viewport->getHeight() <= 0) || session.token.empty())
             return;
 
         size_t start = 0;
         size_t end = tiles.size();
-        if (!dashboardShelves) {
+        if (viewport && !dashboardShelves) {
             const auto offset = std::max(0.0f, viewport->getContentOffsetY());
             const auto first = static_cast<size_t>(offset / RowHeight);
             const auto last = static_cast<size_t>((offset + viewport->getHeight()) / RowHeight);

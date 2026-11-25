@@ -104,6 +104,11 @@ std::string fileSize(std::uint64_t bytes)
     return display;
 }
 
+bool isVideo(const jellyfin::Item& item)
+{
+    return item.type == "Movie" || item.type == "Episode" || item.type == "Video" || item.type == "MusicVideo";
+}
+
 constexpr std::array themeNames{"Black", "White", "AMOLED", "Cinema Red"};
 
 enum class Screen { Login, Home, Browse, Details, Music, Settings, About };
@@ -255,6 +260,7 @@ private:
     jellyfin::Item selected;
     std::optional<jellyfin::MediaDetails> media;
     size_t mediaVersion = 0;
+    bool showMediaDetails = false;
     std::future<std::string> downloadJob;
     std::shared_ptr<jellyfin::DownloadProgress> downloadProgress;
     std::string downloadTitle;
@@ -634,13 +640,19 @@ private:
             detailsFocus.clear();
             media.reset();
             mediaVersion = 0;
+            showMediaDetails = false;
             screen = Screen::Details;
             dirty = true;
-            if (item.type == "Movie" || item.type == "Episode" || item.type == "Video" || item.type == "MusicVideo")
-                run(Operation::Details, "Loading media details…", [connection = session, item](Reply& reply) {
-                    reply.details = jellyfin::mediaDetails(connection, item);
-                });
+            if (isVideo(item))
+                loadDetails();
         }
+    }
+
+    void loadDetails()
+    {
+        run(Operation::Details, "Loading media details…", [connection = session, item = selected](Reply& reply) {
+            reply.details = jellyfin::mediaDetails(connection, item);
+        });
     }
 
     void back()
@@ -1092,71 +1104,188 @@ private:
 
     void detailsScreen()
     {
-        label(body, selected.name, 34)->setSingleLine(true);
-        const auto year = selected.year ? "  ·  " + std::to_string(selected.year) : "";
-        label(body, itemKind(selected) + year);
+        const bool video = isVideo(selected);
         const bool audio = selected.type == "Audio";
-        const bool video = selected.type == "Movie" || selected.type == "Episode" || selected.type == "Video" ||
-            selected.type == "MusicVideo";
-        auto* actions = row(body);
-        preferred = button(actions, "back", folders.empty() ? "Back to Home" : "Back to titles", [this] { back(); });
-        if (audio)
-            preferred = button(actions, "play-music", "Play", [this] { screen = Screen::Music; dirty = true; }, true);
-        if (audio || video) {
-            auto* download = button(actions, "download", "Download original", [this] {
-                detailsFocus = "download";
-                startDownload();
-            });
-            if (downloadJob.valid())
-                download->setState(ButtonState::DISABLED);
+        const auto year = selected.year ? " · " + std::to_string(selected.year) : "";
+        if (!video) {
+            label(body, selected.name, 34)->setSingleLine(true);
+            label(body, itemKind(selected) + year);
+            auto* actions = row(body);
+            preferred = button(actions, "back", folders.empty() ? "Back to Home" : "Back to titles", [this] { back(); });
+            if (audio) {
+                preferred = button(actions, "play-music", "Play", [this] { screen = Screen::Music; dirty = true; }, true);
+                downloadButton(actions);
+            }
+            auto* list = scroll(body, ScrollingBehavior::NATURAL);
+            label(list, selected.overview.empty() ? "No description is available." : selected.overview);
+        } else {
+            videoDetails(year);
         }
+        const auto focus = std::exchange(detailsFocus, {});
+        if (!focus.empty())
+            if (auto* restored = body->getView(focus); restored && restored->getDefaultFocus())
+                preferred = restored;
+    }
+
+    void downloadButton(Box* actions)
+    {
+        auto* download = button(actions, "download", "Download original", [this] {
+            detailsFocus = "download";
+            startDownload();
+        });
+        if (downloadJob.valid())
+            download->setState(ButtonState::DISABLED);
+    }
+
+    void videoDetails(const std::string& year)
+    {
+        auto* hero = cadran::kit::top_card(false);
+        hero->setPadding(18);
+        body->addView(hero);
+        auto* heading = row(hero);
+        heading->setGap(24);
+        heading->setAlignItems(AlignItems::CENTER);
+        posters.addArtwork(heading, selected, 138, 194, "detail-poster")->setId("detail-art");
+
+        auto* info = new Box(Axis::COLUMN);
+        info->setWidth(0);
+        info->setGrow(1);
+        info->setGap(10);
+        heading->addView(info);
+
+        std::string context = itemKind(selected) + year;
+        if (media && media->runtimeMinutes) {
+            const int minutes = *media->runtimeMinutes;
+            context += minutes >= 60 ? " · " + std::to_string(minutes / 60) + "h " : " · ";
+            context += std::to_string(minutes % 60) + "m";
+        }
+        info->addView(cadran::kit::label(context, 17, "cadran/text2"));
+        auto* title = cadran::kit::display(selected.name, 42);
+        title->setId("detail-title");
+        title->setSingleLine(true);
+        title->setShrinkToFit(true);
+        title->setShrinkToFitMin(28);
+        info->addView(title);
+        if (selected.type == "Episode") {
+            auto series = media && !media->seriesName.empty() ? media->seriesName : selected.seriesName;
+            if (media && (media->seasonNumber || media->episodeNumber)) {
+                if (!series.empty())
+                    series += " · ";
+                if (media->seasonNumber)
+                    series += "S" + std::to_string(*media->seasonNumber);
+                if (media->episodeNumber)
+                    series += (media->seasonNumber ? " E" : "Episode ") + std::to_string(*media->episodeNumber);
+            }
+            if (!series.empty())
+                info->addView(cadran::kit::label(series, 19, "cadran/text2"));
+        }
+        auto* actions = row(info);
+        actions->setMarginTop(8);
+        button(actions, "back", "Back", [this] { back(); });
+        downloadButton(actions);
+
+        auto* tabs = row(body);
+        const auto tab = [this, tabs](const char* id, const char* text, bool showMedia) {
+            auto* view = button(tabs, id, text, [this, id, showMedia] {
+                if (showMediaDetails != showMedia) {
+                    showMediaDetails = showMedia;
+                    detailsFocus = id;
+                    dirty = true;
+                }
+            }, showMediaDetails == showMedia);
+            if (showMediaDetails == showMedia)
+                preferred = view;
+        };
+        tab("details-overview", "Overview", false);
+        tab("details-media", "Media & tracks", true);
 
         auto* list = scroll(body, ScrollingBehavior::NATURAL);
-        const auto& synopsis = media && !media->overview.empty() ? media->overview : selected.overview;
-        label(list, synopsis.empty() ? "No description is available." : synopsis);
-        if (media && !media->cast.empty()) {
-            label(list, "Cast", 24);
-            std::string names;
-            for (const auto& actor : media->cast) {
-                if (!names.empty())
-                    names += ", ";
-                names += actor;
+        list->setPadding(2, 12, 12, 2);
+        list->getParent()->setAccessibilityLabel(showMediaDetails ? "Media and tracks" : "Title overview");
+        if (showMediaDetails) {
+            if (media && !media->versions.empty())
+                mediaPanel(list);
+            else if (media)
+                list->addView(cadran::kit::label("Jellyfin didn’t provide media information for this title.", 19, "cadran/text2"));
+        } else {
+            auto* panels = row(list);
+            panels->setAlignItems(AlignItems::FLEX_START);
+            auto* summary = cadran::kit::card(false, true);
+            summary->setGap(8);
+            panels->addView(summary);
+            summary->addView(cadran::kit::display("Synopsis", 23));
+            const auto& synopsis = media && !media->overview.empty() ? media->overview : selected.overview;
+            summary->addView(cadran::kit::label(synopsis.empty() ?
+                (job.valid() ? "Loading synopsis…" : "No synopsis available.") : synopsis, 20, "cadran/text2"));
+            if (media && !media->cast.empty()) {
+                auto* cast = cadran::kit::card(false, false);
+                cast->setWidthPercentage(34);
+                cast->setGap(8);
+                panels->addView(cast);
+                cast->addView(cadran::kit::display("Cast", 23));
+                for (const auto& actor : media->cast)
+                    cast->addView(cadran::kit::label(actor, 18, "cadran/text2"));
             }
-            label(list, names, 18);
         }
-        if (media && !media->versions.empty()) {
-            label(list, "Media versions", 24);
-            const auto& version = media->versions[mediaVersion];
-            if (media->versions.size() > 1) {
-                std::vector<std::string> names;
-                for (const auto& candidate : media->versions)
-                    names.push_back(candidate.name.empty() ? "Version " + std::to_string(names.size() + 1) : candidate.name);
-                choice(list, "media-version", "Media version", names, mediaVersion, [this](int index) {
-                    mediaVersion = index;
-                    detailsFocus = "media-version";
-                    dirty = true;
-                });
-            } else if (!version.name.empty()) {
-                label(list, version.name, 18);
-            }
-            label(list, "Video codec   " + (version.videoCodec.empty() ? "Unavailable" : version.videoCodec) +
-                    "     Container   " + (version.container.empty() ? "Unavailable" : version.container) +
-                    "     File size   " + (version.size ? fileSize(version.size) : "Unavailable"), 18);
-            trackChoices(list, "audio-language", "Audio", version.audio, preferences.audio, false);
-            trackChoices(list, "subtitle-language", "Subtitles", version.subtitles, preferences.subtitles, true);
+        if (!message.empty()) {
+            list->addView(cadran::kit::label(message, 18, "cadran/text2"));
+            if (!job.valid() && !media)
+                button(list, "retry-details", "Retry details", [this] { loadDetails(); });
         }
-        if (!message.empty())
-            label(list, message, 18);
-        if (auto* restored = body->getView(std::exchange(detailsFocus, {})); restored && restored->getDefaultFocus())
-            preferred = restored;
+    }
+
+    void mediaPanel(Box* list)
+    {
+        auto* columns = row(list);
+        columns->setAlignItems(AlignItems::FLEX_START);
+        const auto panel = [columns] {
+            auto* card = cadran::kit::card(false, true);
+            card->setPadding(14, 16, 16, 16);
+            card->setGap(8);
+            columns->addView(card);
+            return card;
+        };
+        auto* specs = panel();
+        specs->addView(cadran::kit::display("Media versions", 23));
+        const auto& version = media->versions[mediaVersion];
+        if (media->versions.size() > 1) {
+            std::vector<std::string> names;
+            for (const auto& candidate : media->versions)
+                names.push_back(candidate.name.empty() ? "Version " + std::to_string(names.size() + 1) : candidate.name);
+            choice(specs, "media-version", "Media version", names, mediaVersion, [this](int index) {
+                mediaVersion = index;
+                detailsFocus = "media-version";
+                dirty = true;
+            });
+        } else if (!version.name.empty() && version.name != selected.name) {
+            auto* name = cadran::kit::label(version.name, 16, "cadran/text2");
+            name->setSingleLine(true);
+            specs->addView(name);
+        }
+        const auto metric = [this, specs](const char* key, const std::string& value) {
+            auto* item = row(specs);
+            item->setAlignItems(AlignItems::CENTER);
+            item->setJustifyContent(JustifyContent::SPACE_BETWEEN);
+            item->addView(cadran::kit::label(key, 17, "cadran/text2"));
+            item->addView(cadran::kit::label(value.empty() ? "Unavailable" : value, 18));
+        };
+        metric("Video codec", version.videoCodec);
+        metric("Container", version.container);
+        metric("File size", version.size ? fileSize(version.size) : "");
+        trackChoices(panel(), "audio-language", "Audio", version.audio, preferences.audio, false);
+        trackChoices(panel(), "subtitle-language", "Subtitles", version.subtitles, preferences.subtitles, true);
     }
 
     void choice(Box* parent, const std::string& id, const std::string& title,
-                const std::vector<std::string>& options, int current, std::function<void(int)> select)
+                const std::vector<std::string>& options, int current, std::function<void(int)> select,
+                const std::string& dialogTitle = {})
     {
-        auto* view = cell(parent, id, title, options[current], [title, options, current, select = std::move(select)] {
-            Application::pushActivity(new Activity(new Dropdown(title, options, select, current)));
-        });
+        const auto heading = dialogTitle.empty() ? title : dialogTitle;
+        auto* view = cell(parent, id, title, options[current],
+            [heading, options, current, select = std::move(select)] {
+                Application::pushActivity(new Activity(new Dropdown(heading, options, select, current)));
+            });
+        view->setAccessibilityLabel(heading);
         cadran::List::row(view, "list");
     }
 
@@ -1171,37 +1300,44 @@ private:
     void trackChoices(Box* list, const std::string& id, const std::string& title,
                       const std::vector<jellyfin::MediaTrack>& tracks, std::string& preference, bool subtitles)
     {
-        label(list, title, 22);
+        list->addView(cadran::kit::display(title, 23));
+        std::vector<std::string> descriptions;
         std::vector<std::string> languages{""};
         std::vector<std::string> options{"Server default"};
         if (subtitles) {
             languages.push_back("off");
             options.push_back("Off");
         }
-        if (tracks.empty())
-            label(list, "No tracks available.", 17);
         for (const auto& track : tracks) {
             const auto language = track.language.empty() ? "Unknown language" : track.language;
             auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
             if (!track.codec.empty())
                 description += " · " + track.codec;
-            label(list, description, 17);
+            descriptions.push_back(std::move(description));
             if (!track.language.empty() && track.language.size() <= 64 &&
                 std::find(languages.begin(), languages.end(), track.language) == languages.end()) {
                 languages.push_back(track.language);
                 options.push_back(track.language);
             }
         }
+        if (!preference.empty() && std::find(languages.begin(), languages.end(), preference) == languages.end()) {
+            languages.push_back(preference);
+            options.push_back(preference + " (unavailable)");
+        }
         if (options.size() > 1) {
             const auto selectedLanguage = std::find(languages.begin(), languages.end(), preference);
             const int current = selectedLanguage == languages.end() ? 0 : selectedLanguage - languages.begin();
-            choice(list, id, "Preferred " + title, options, current, [this, id, &preference, languages](int index) {
+            choice(list, id, "Language", options, current, [this, id, &preference, languages](int index) {
                 preference = languages[index];
                 detailsFocus = id;
                 savePreferences();
                 dirty = true;
-            });
+            }, subtitles ? "Preferred subtitle language" : "Preferred audio language");
         }
+        if (descriptions.empty())
+            list->addView(cadran::kit::label("No tracks in this version.", 17, "cadran/text2"));
+        for (const auto& description : descriptions)
+            list->addView(cadran::kit::label(description, 17, "cadran/text2"));
     }
 
     void settingsScreen()

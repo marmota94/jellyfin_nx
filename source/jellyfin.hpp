@@ -65,6 +65,10 @@ struct MediaVersion {
 
 struct MediaDetails {
     std::string overview;
+    std::string seriesName;
+    std::optional<int> seasonNumber;
+    std::optional<int> episodeNumber;
+    std::optional<int> runtimeMinutes;
     std::vector<std::string> cast;
     std::vector<MediaVersion> versions;
 };

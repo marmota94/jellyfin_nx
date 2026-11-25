@@ -109,6 +109,8 @@ int main(int argc, char** argv)
 
     const auto details = jellyfin::mediaDetails(session, movies.items[0]);
     assert(details.overview == "A more complete synopsis.");
+    assert(details.runtimeMinutes == 126 && !details.seasonNumber && !details.episodeNumber);
+    assert(!jellyfin::mediaDetails(session, next.items[0]).runtimeMinutes);
     assert((details.cast == std::vector<std::string>{"Greta James as Pilot", "Gita Singh"}));
     assert(details.versions.size() == 2);
     const auto& primary = details.versions[0];
@@ -134,8 +136,14 @@ int main(int argc, char** argv)
     episodeWithOverview.overview = "Synopsis from the library.";
     const auto episodeDetails = jellyfin::mediaDetails(session, episodeWithOverview);
     assert(episodeDetails.overview == "Synopsis from the library.");
+    assert(episodeDetails.seriesName == "Example Show" && episodeDetails.runtimeMinutes == 43);
+    assert(episodeDetails.seasonNumber == 1 && episodeDetails.episodeNumber == 3);
     assert(episodeDetails.versions.size() == 1 && episodeDetails.versions[0].videoCodec == "h264");
     assert(episodeDetails.versions[0].audio.size() == 1 && episodeDetails.versions[0].audio[0].index == -1);
+    auto retryConnection = session;
+    retryConnection.deviceId = "detail-retry-fixture";
+    expectError(503, [&] { jellyfin::mediaDetails(retryConnection, episodeWithOverview); });
+    assert(jellyfin::mediaDetails(retryConnection, episodeWithOverview).episodeNumber == 3);
     const auto music = jellyfin::children(session, "music", 0, 30);
     assert(music.items.size() == 1 && music.items[0].posterId == "album-1" && music.items[0].posterTag == "mock-cover");
     const auto& track = music.items[0];
