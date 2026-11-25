@@ -35,8 +35,10 @@ resources bundled inside it.
 
 1. Copy `jellyfin_nx.nro` to `/switch/jellyfin_nx/` on the SD card and launch it
    from the Homebrew Menu.
-2. Enter your HTTPS Jellyfin URL and username. Include a configured base path
-   such as `/jellyfin`. Select **Sign in** to open the masked password keyboard.
+2. Enter your Jellyfin hostname or URL and username. Include a configured base
+   path such as `/jellyfin`. A hostname uses HTTPS automatically. Enter your
+   password with the masked keyboard, then select **Sign in**. Leave the
+   password blank if your Jellyfin account has no password.
 3. Open a library to browse its posters. Use **Search** to find titles inside
    the current folder or its subfolders and **L/R** to change pages. Select
    a poster to open a folder, season, or title details. **B** goes up a level.

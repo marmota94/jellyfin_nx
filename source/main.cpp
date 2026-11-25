@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <functional>
 #include <future>
+#include <optional>
 #include <random>
 #include <string>
 #include <utility>
@@ -108,8 +109,10 @@ public:
             turnPage(1);
             return true;
         }, true);
-        if (!networkReady)
+        if (!networkReady) {
             message = "Could not initialize the network client.";
+            loginError = true;
+        }
         render();
         Application::pushActivity(new Activity(frame));
     }
@@ -142,8 +145,11 @@ private:
     bool dirty = true;
     bool loadFailed = false;
     int pageSize = 30;
-    std::string server = "https://";
+    std::string server;
     std::string username;
+    std::optional<std::string> password;
+    const char* loginFocus = nullptr;
+    bool loginError = false;
     std::string message;
     jellyfin::Session session;
     jellyfin::Page libraryPage;
@@ -173,9 +179,11 @@ private:
             });
             operation = kind;
             message = pending;
+            loginError = false;
             loadFailed = false;
         } catch (const std::exception&) {
             message = "Could not start the Jellyfin request.";
+            loginError = screen == Screen::Login;
             loadFailed = kind == Operation::Browse || kind == Operation::Libraries;
         }
         dirty = true;
@@ -196,9 +204,14 @@ private:
                 return;
             }
             loadFailed = operation == Operation::Browse || operation == Operation::Libraries;
-            message = operation == Operation::SignIn && (reply.status == 401 || reply.status == 403)
+            const bool denied = operation == Operation::SignIn && (reply.status == 401 || reply.status == 403);
+            message = denied
                 ? "Sign-in was denied. Check your username, password, and account access."
                 : std::move(reply.error);
+            if (screen == Screen::Login) {
+                loginError = true;
+                loginFocus = denied ? "password" : "server";
+            }
             return;
         }
 
@@ -226,6 +239,9 @@ private:
     {
         session = {};
         username.clear();
+        password.reset();
+        loginFocus = nullptr;
+        loginError = false;
         folders.clear();
         libraryPage = {};
         itemPage = {};
@@ -240,26 +256,52 @@ private:
 
     void checkConnection()
     {
+        if (server.empty()) {
+            showLoginError("Enter a server address before checking the connection.", "server");
+            return;
+        }
         run(Operation::Check, "Checking connection…", [address = server](Reply&) {
             jellyfin::checkServer(address);
         });
     }
 
+    void showLoginError(const std::string& text, const char* field)
+    {
+        message = text;
+        loginFocus = field;
+        loginError = dirty = true;
+    }
+
+    void editPassword(bool submit)
+    {
+        auto* ime = Application::getPlatform()->getImeManager();
+        ime->openForPassword([this, submit](std::string value) {
+            password = std::move(value);
+            message.clear();
+            loginError = false;
+            dirty = true;
+            if (submit)
+                signIn();
+        }, "Jellyfin password", "Leave blank if your account has no password.", 256);
+    }
+
     void signIn()
     {
-        if (!server.starts_with("https://") || server.size() == 8 || username.empty()) {
-            message = "Enter an HTTPS server URL and your username.";
-            dirty = true;
-            return;
-        }
-
-        auto* ime = Application::getPlatform()->getImeManager();
-        ime->openForPassword([this](std::string password) {
+        if (server.empty()) {
+            showLoginError("Enter your Jellyfin server address.", "server");
+        } else if (!server.starts_with("https://")) {
+            showLoginError("Sign-in requires an HTTPS server URL.", "server");
+        } else if (username.empty()) {
+            showLoginError("Enter your Jellyfin username.", "username");
+        } else if (!password) {
+            editPassword(true);
+        } else {
+            auto credential = std::exchange(password, std::nullopt);
             run(Operation::SignIn, "Signing in…",
-                [address = server, device = deviceId, user = username, password = std::move(password)](Reply& reply) {
-                    reply.session = jellyfin::signIn(address, device, user, password);
+                [address = server, device = deviceId, user = username, secret = std::move(*credential)](Reply& reply) {
+                    reply.session = jellyfin::signIn(address, device, user, secret);
                 });
-        }, "Jellyfin password", "Leave blank if your account has no password.", 256);
+        }
     }
 
     void loadLibraries()
@@ -408,32 +450,70 @@ private:
 
     void loginScreen()
     {
-        label(body, "Sign in to Jellyfin", 34);
+        auto* form = new Box(Axis::COLUMN);
+        form->setWidth(780);
+        form->setMaxWidthPercentage(100);
+        form->setAlignSelf(AlignSelf::CENTER);
+        form->setMarginTop(24);
+        form->setGap(18);
+        body->addView(form);
+        label(form, "Sign in to Jellyfin", 36);
+        label(form, "Enter a hostname or URL. HTTPS is used by default.", 18)
+            ->setThemeColor("textColor", "cadran/text2");
+
         auto* card = new cadran::Card();
-        card->setPadding(22);
-        card->setGap(12);
-        body->addView(card);
-        preferred = cell(card, "server", "Server URL", server, [this] {
+        card->setPadding(14);
+        form->addView(card);
+        auto* address = cell(card, "server", "Server address", server.empty() ? "Enter host or URL" : server, [this] {
             Application::getPlatform()->getImeManager()->openForText([this](std::string value) {
-                server = std::move(value);
+                try {
+                    auto normalized = jellyfin::serverUrl(std::move(value));
+                    if (server != normalized)
+                        password.reset();
+                    server = std::move(normalized);
+                } catch (const jellyfin::Error& error) {
+                    server.clear();
+                    password.reset();
+                    showLoginError(error.what(), "server");
+                    return;
+                }
                 message.clear();
+                loginError = false;
                 dirty = true;
-            }, "Jellyfin server URL", "Include the port or base path if configured.", 255, server);
+            }, "Jellyfin server address", "Include the port or base path if configured.", 255, server);
         });
-        View* user = cell(card, "username", "Username", username.empty() ? "Enter username" : username, [this] {
+        auto* user = cell(card, "username", "Username", username.empty() ? "Enter username" : username, [this] {
             Application::getPlatform()->getImeManager()->openForText([this](std::string value) {
+                if (value.find_first_not_of(" \t\r\n") == std::string::npos)
+                    value.clear();
+                if (username != value)
+                    password.reset();
                 username = std::move(value);
                 message.clear();
+                loginError = false;
                 dirty = true;
             }, "Jellyfin username", "", 128, username);
         });
-        auto* actions = row(body);
+        const char* passwordValue = !password ? "Enter password" : password->empty() ? "No password" : "••••••••";
+        auto* secret = cell(card, "password", "Password", passwordValue, [this] { editPassword(false); });
+        secret->setAccessibilityValue(password && !password->empty() ? "Password entered" : passwordValue);
+        auto* actions = row(form);
         auto* submit = button(actions, "sign-in", "Sign in", [this] { signIn(); }, true, true);
         button(actions, "check", "Check connection", [this] { checkConnection(); }, false, true);
-        if (server.size() > 8)
-            preferred = username.empty() ? user : submit;
-        label(body, message.empty() ? "Enter your server URL and username. Sign-in opens the password keyboard."
-                                    : message);
+        if (!message.empty())
+            label(form, message, 18)->setThemeColor("textColor", loginError ? "cadran/coral" : "cadran/text2");
+        else if (server.starts_with("http://"))
+            label(form, "Connection checks support HTTP. Sign-in requires HTTPS.", 18)
+                ->setThemeColor("textColor", "cadran/text2");
+
+        if (server.empty() || server.starts_with("http://"))
+            preferred = address;
+        else if (username.empty())
+            preferred = user;
+        else
+            preferred = password ? static_cast<View*>(submit) : secret;
+        if (loginFocus)
+            preferred = form->getView(std::exchange(loginFocus, nullptr));
     }
 
     void homeScreen()

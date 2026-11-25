@@ -35,6 +35,7 @@ struct Page {
     int total = 0;
 };
 
+std::string serverUrl(std::string address);
 void checkServer(const std::string& server);
 Session signIn(const std::string& server, const std::string& deviceId,
                const std::string& username, const std::string& password);

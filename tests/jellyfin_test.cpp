@@ -23,6 +23,14 @@ int main(int argc, char** argv)
             assert(error.status == status);
         }
     };
+    assert(jellyfin::serverUrl("  jellyfin.example.com:8920/jellyfin///  ") ==
+           "https://jellyfin.example.com:8920/jellyfin");
+    assert(jellyfin::serverUrl("http://[::1]:8096/") == "http://[::1]:8096");
+    expectError(0, [] { jellyfin::serverUrl("  "); });
+    expectError(0, [] { jellyfin::serverUrl("https://user:pass@jellyfin.example.com"); });
+    expectError(0, [] { jellyfin::serverUrl("jellyfin.example.com?token=secret"); });
+    expectError(0, [] { jellyfin::serverUrl("https://jellyfin.example.com:99999"); });
+    expectError(0, [] { jellyfin::serverUrl("ftp://jellyfin.example.com"); });
     expectError(0, [&] { jellyfin::checkServer(badHostname); });
     expectError(0, [&] { jellyfin::signIn(http, "device", "viewer", "some-password"); });
     expectError(401, [&] { jellyfin::signIn(https, "device", "viewer", "wrong"); });

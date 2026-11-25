@@ -27,19 +27,6 @@ bool safeId(std::string_view id)
     });
 }
 
-std::string serverBase(std::string server)
-{
-    const size_t scheme = server.starts_with("https://") ? 8 : server.starts_with("http://") ? 7 : 0;
-    if (!scheme || server.size() <= scheme || server.size() > 1024 || server[scheme] == '/' ||
-        server.find_first_of("@?#\\") != std::string::npos ||
-        std::ranges::any_of(server, [](unsigned char c) { return c <= ' ' || c == 127; }))
-        throw Error("Enter a full HTTP or HTTPS server URL with no credentials or query.");
-
-    while (server.back() == '/')
-        server.pop_back();
-    return server;
-}
-
 size_t receive(char* data, size_t size, size_t count, void* context) noexcept
 {
     auto& response = *static_cast<Response*>(context);
@@ -175,10 +162,34 @@ Page readPage(const Json& document)
 
 } // namespace
 
+std::string serverUrl(std::string address)
+{
+    const auto begin = address.find_first_not_of(" \t\r\n");
+    if (begin == std::string::npos)
+        throw Error("Enter your Jellyfin server address.");
+    address = address.substr(begin, address.find_last_not_of(" \t\r\n") - begin + 1);
+    if (address.find("://") == std::string::npos)
+        address.insert(0, "https://");
+
+    const size_t scheme = address.starts_with("https://") ? 8 : address.starts_with("http://") ? 7 : 0;
+    if (!scheme || address.size() <= scheme || address.size() > 1024 || address[scheme] == '/' ||
+        address.find_first_of("@?#\\") != std::string::npos ||
+        std::ranges::any_of(address, [](unsigned char c) { return c <= ' ' || c == 127; }))
+        throw Error("Enter a valid server address, without credentials or a query.");
+
+    std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> url(curl_url(), curl_url_cleanup);
+    if (!url || curl_url_set(url.get(), CURLUPART_URL, address.c_str(), 0) != CURLUE_OK)
+        throw Error("Enter a valid Jellyfin server address.");
+
+    while (address.back() == '/')
+        address.pop_back();
+    return address;
+}
+
 void checkServer(const std::string& server)
 {
     Session connection;
-    connection.server = serverBase(server);
+    connection.server = serverUrl(server);
     const auto info = request(connection, "/System/Info/Public");
     if (getText(info, "ProductName").find("Jellyfin") == std::string::npos &&
         (getText(info, "Version").empty() || getText(info, "Id").empty()))
@@ -189,7 +200,7 @@ Session signIn(const std::string& server, const std::string& deviceId,
                const std::string& username, const std::string& password)
 {
     Session session;
-    session.server = serverBase(server);
+    session.server = serverUrl(server);
     if (!session.server.starts_with("https://"))
         throw Error("Sign-in requires an HTTPS server URL.");
     if (username.empty() || !safeId(deviceId))
