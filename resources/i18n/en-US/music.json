@@ -1,0 +1,19 @@
+{
+    "waveform": "Audio waveform",
+    "preparing": "Preparing audio…",
+    "pause": "Pause",
+    "resume": "Resume",
+    "replay": "Replay",
+    "seek_back": "−{} sec",
+    "seek_forward": "+{} sec",
+    "loading_lyrics": "Loading lyrics…",
+    "prepare_failed": "Could not prepare audio.",
+    "play_failed": "Could not play this track.",
+    "replay_failed": "Could not replay this track.",
+    "no_lyrics": "No lyrics available",
+    "synced_lyrics": "Synced lyrics",
+    "lyrics_preview": "Lyrics preview",
+    "finished": "Finished · {}:{:02}",
+    "playing": "Playing · {}:{:02}",
+    "paused": "Paused · {}:{:02}"
+}

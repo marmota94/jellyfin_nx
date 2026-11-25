@@ -17,6 +17,7 @@ struct Preferences {
     int pageSize = 30;
     std::string audio;
     std::string subtitles;
+    std::string language = "auto";
 
     static Preferences load()
     {
@@ -46,6 +47,7 @@ struct Preferences {
         read("pageSize", prefs.pageSize);
         read("audio", prefs.audio);
         read("subtitles", prefs.subtitles);
+        read("language", prefs.language);
         if (prefs.theme < 0 || prefs.theme > 3)
             prefs.theme = 0;
         if (prefs.pageSize != 30 && prefs.pageSize != 50 && prefs.pageSize != 100)
@@ -54,6 +56,8 @@ struct Preferences {
             prefs.audio.clear();
         if (prefs.subtitles.size() > 64)
             prefs.subtitles.clear();
+        if (prefs.language != "en-US" && prefs.language != "es-419")
+            prefs.language = "auto";
         return prefs;
     }
 
@@ -66,7 +70,8 @@ struct Preferences {
             return false;
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
         file << nlohmann::json{{"posterColors", posterColors}, {"groupLibraries", groupLibraries},
-            {"theme", theme}, {"pageSize", pageSize}, {"audio", audio}, {"subtitles", subtitles}}.dump();
+            {"theme", theme}, {"pageSize", pageSize}, {"audio", audio}, {"subtitles", subtitles},
+            {"language", language}}.dump();
         file.close();
         if (file) {
             std::filesystem::rename(temp, Path, error);

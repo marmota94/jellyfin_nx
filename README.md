@@ -53,7 +53,8 @@ resources bundled inside it.
    cancel it from the progress bar. A track's **Play** button opens the music
    player with cover art, a waveform, and synced lyrics when Jellyfin provides
    them from an LRC file. The player buffers up to 24 MiB of MP3 audio per track.
-7. Open **Settings** at the bottom of the sidebar to switch among Black, White,
+7. Open **Settings** at the bottom of the sidebar to set the app language to
+   English, Spanish, or the system language. You can also switch among Black, White,
    AMOLED, and Cinema Red, enable poster-colored backgrounds, group libraries
    by type, change page size, check the connection, or sign out. Display
    preferences persist on the SD card. **About** shows app and server versions.

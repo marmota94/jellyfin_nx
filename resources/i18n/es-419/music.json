@@ -1,0 +1,19 @@
+{
+    "waveform": "Forma de onda del audio",
+    "preparing": "Preparando el audio…",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "replay": "Volver a reproducir",
+    "seek_back": "−{} s",
+    "seek_forward": "+{} s",
+    "loading_lyrics": "Cargando la letra…",
+    "prepare_failed": "No se pudo preparar el audio.",
+    "play_failed": "No se pudo reproducir esta pista.",
+    "replay_failed": "No se pudo volver a reproducir esta pista.",
+    "no_lyrics": "Letra no disponible",
+    "synced_lyrics": "Letra sincronizada",
+    "lyrics_preview": "Vista previa de la letra",
+    "finished": "Finalizado · {}:{:02}",
+    "playing": "Reproduciendo · {}:{:02}",
+    "paused": "En pausa · {}:{:02}"
+}

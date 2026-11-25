@@ -20,16 +20,19 @@ int main(int argc, char** argv)
 
     auto preferences = Preferences::load();
     assert(preferences.theme == 0 && !preferences.posterColors && !preferences.groupLibraries);
+    assert(preferences.language == "auto");
     preferences.theme = 3;
     preferences.posterColors = preferences.groupLibraries = true;
     preferences.audio = "spa";
     preferences.subtitles = "off";
+    preferences.language = "es-419";
     assert(preferences.save());
     preferences.pageSize = 50;
     assert(preferences.save());
     preferences = Preferences::load();
     assert(preferences.theme == 3 && preferences.posterColors && preferences.groupLibraries);
     assert(preferences.pageSize == 50 && preferences.audio == "spa" && preferences.subtitles == "off");
+    assert(preferences.language == "es-419");
 
     jellyfin::checkServer(https + "/");
     jellyfin::checkServer(http);

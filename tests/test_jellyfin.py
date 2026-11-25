@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shlex
 import ssl
+from string import Formatter
 import struct
 import subprocess
 import sys
@@ -16,6 +17,22 @@ from urllib.parse import parse_qs, urlsplit
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def catalog_signature(entries):
+    return {
+        key: catalog_signature(value) if isinstance(value, dict) else
+        sorted((field, spec) for _, field, spec, _ in Formatter().parse(value) if field is not None)
+        for key, value in entries.items()
+    }
+
+
+def check_catalogs():
+    base = ROOT / "resources" / "i18n"
+    for name in ("app.json", "music.json", "app_errors.json"):
+        english = json.loads((base / "en-US" / name).read_text(encoding="utf-8"))
+        spanish = json.loads((base / "es-419" / name).read_text(encoding="utf-8"))
+        assert catalog_signature(english) == catalog_signature(spanish), f"Catalog keys or placeholders differ in {name}"
 
 
 def item(item_id, name, kind, **fields):
@@ -245,6 +262,7 @@ class Jellyfin(BaseHTTPRequestHandler):
 
 
 def main():
+    check_catalogs()
     ui = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)

@@ -37,7 +37,7 @@ public:
         tile->setFocusable(true);
         auto description = item.name + ", " + subtitle;
         if (progress > 0)
-            description += ", " + std::to_string(progress) + "% watched";
+            description += ", " + getStr("app/watch_progress", progress);
         tile->setAccessibilityLabel(description);
         tile->setCornerRadius(10);
         tile->setHighlightCornerRadius(10);

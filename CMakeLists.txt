@@ -24,6 +24,7 @@ target_link_libraries(jellyfin_nx PRIVATE Aurore::aurore ${MIXER_STATIC_LIBRARIE
 set(ROMFS "${CMAKE_CURRENT_BINARY_DIR}/resources")
 add_custom_target(jellyfin_nx_package ALL DEPENDS jellyfin_nx
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${AURORE_DIR}/resources" "${ROMFS}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n" "${ROMFS}/i18n"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${ROMFS}/xml" "${ROMFS}/themes"
         "${ROMFS}/img/covers" "${ROMFS}/img/demo_icon.jpg" "${ROMFS}/img/tiles.png"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different

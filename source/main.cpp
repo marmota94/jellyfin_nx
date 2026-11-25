@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "jellyfin.hpp"
+#include "localized_error.hpp"
 #include "music_player.hpp"
 #include "poster_gallery.hpp"
 #include "preferences.hpp"
@@ -67,17 +68,24 @@ Label* label(Box* box, const std::string& text, float size = 20)
 
 std::string itemKind(const jellyfin::Item& item)
 {
-    if (item.collection == "movies") return "Movies";
-    if (item.collection == "tvshows") return "TV series";
-    if (item.collection == "music") return "Music";
-    if (item.collection == "musicvideos") return "Music videos";
-    if (item.collection == "livetv") return "Live TV";
-    if (item.collection == "playlists") return "Playlists";
-    if (item.collection == "boxsets" || item.type == "BoxSet") return "Collection";
-    if (item.collection == "homevideos") return "Photos and videos";
-    if (item.type == "MusicAlbum") return "Album";
-    if (item.type == "MusicArtist") return "Artist";
-    if (item.type == "CollectionFolder" || item.type == "UserView" || item.type.empty()) return "Library";
+    if (item.collection == "movies") return "app/movies"_i18n;
+    if (item.collection == "tvshows") return "app/tv_series"_i18n;
+    if (item.collection == "music") return "app/music"_i18n;
+    if (item.collection == "musicvideos") return "app/music_videos"_i18n;
+    if (item.collection == "livetv") return "app/live_tv"_i18n;
+    if (item.collection == "playlists") return "app/playlists"_i18n;
+    if (item.collection == "boxsets" || item.type == "BoxSet") return "app/collection"_i18n;
+    if (item.collection == "homevideos") return "app/photos_videos"_i18n;
+    if (item.type == "MusicAlbum") return "app/album"_i18n;
+    if (item.type == "MusicArtist") return "app/artist"_i18n;
+    if (item.type == "CollectionFolder" || item.type == "UserView" || item.type.empty()) return "app/library"_i18n;
+    if (item.type == "Movie") return "app/movie"_i18n;
+    if (item.type == "Episode") return "app/episode"_i18n;
+    if (item.type == "Video") return "app/video"_i18n;
+    if (item.type == "MusicVideo") return "app/music_video"_i18n;
+    if (item.type == "Audio") return "app/track"_i18n;
+    if (item.type == "Season") return "app/season"_i18n;
+    if (item.type == "Series") return "app/series"_i18n;
     return item.type;
 }
 
@@ -109,7 +117,7 @@ bool isVideo(const jellyfin::Item& item)
     return item.type == "Movie" || item.type == "Episode" || item.type == "Video" || item.type == "MusicVideo";
 }
 
-constexpr std::array themeNames{"Black", "White", "AMOLED", "Cinema Red"};
+constexpr std::array languageCodes{"auto", "en-US", "es-419"};
 
 enum class Screen { Login, Home, Browse, Details, Music, Settings, About };
 enum class Operation { Check, SignIn, Libraries, Browse, Details, SignOut };
@@ -134,6 +142,7 @@ class App {
 public:
     explicit App(bool networkReady) : networkReady(networkReady)
     {
+        applyLanguage();
         applyTheme();
         auto* content = new Box(Axis::COLUMN);
         body = new Box(Axis::COLUMN);
@@ -146,20 +155,20 @@ public:
 
         frame = new AppletFrame(content);
         frame->setTitle("Jellyfin NX");
-        frame->registerAction("Back", BUTTON_B, [this](View*) {
+        frame->registerAction("app/back"_i18n, BUTTON_B, [this](View*) {
             back();
             return true;
         });
-        frame->registerAction("Previous page", BUTTON_LB, [this](View*) {
+        frame->registerAction("app/previous_page"_i18n, BUTTON_LB, [this](View*) {
             turnPage(-1);
             return true;
         }, true);
-        frame->registerAction("Next page", BUTTON_RB, [this](View*) {
+        frame->registerAction("app/next_page"_i18n, BUTTON_RB, [this](View*) {
             turnPage(1);
             return true;
         }, true);
         if (!networkReady) {
-            message = "Could not initialize the network client.";
+            message = "app/network_unavailable"_i18n;
             loginError = true;
         } else {
             try {
@@ -172,7 +181,7 @@ public:
                     loadLibraries();
                 }
             } catch (const jellyfin::Error& error) {
-                showLoginError(error.what(), "server");
+                showLoginError(localizeError(error.what()), "server");
             }
         }
         render();
@@ -193,7 +202,7 @@ public:
                     dashboard = std::move(feed);
             } catch (const std::exception&) {
                 if (homeToken == session.token)
-                    dashboardNotice = "Could not load the home shelves. Refresh to try again.";
+                    dashboardNotice = "app/shelves_failed"_i18n;
             }
             if (homeToken != session.token && !session.token.empty() && !libraryPage.items.empty())
                 loadDashboard();
@@ -271,6 +280,16 @@ private:
     PosterGallery posters;
     MusicPlayer* music = nullptr;
 
+    void applyLanguage()
+    {
+        auto language = preferences.language;
+        if (language == "auto") {
+            const auto system = localeFromSystem(Application::getLocale());
+            language = system == "es" || system == "es-419" ? "es-419" : "en-US";
+        }
+        loadTranslations(language);
+    }
+
     void applyTheme()
     {
         Theme::reset();
@@ -333,7 +352,7 @@ private:
             });
             downloadProgress = std::move(progress);
         } catch (const std::exception&) {
-            downloadNotice = "Could not start the download.";
+            downloadNotice = "app/download_start_failed"_i18n;
         }
         dirty = true;
     }
@@ -346,13 +365,13 @@ private:
             try {
                 const auto path = downloadJob.get();
                 if (!session.token.empty())
-                    downloadNotice = "Saved to Downloads · " + path.substr(path.find_last_of('/') + 1);
+                    downloadNotice = getStr("app/saved_download", path.substr(path.find_last_of('/') + 1));
             } catch (const jellyfin::Error& error) {
                 if (!session.token.empty())
-                    downloadNotice = error.what();
+                    downloadNotice = localizeError(error.what());
             } catch (const std::exception&) {
                 if (!session.token.empty())
-                    downloadNotice = "The download failed.";
+                    downloadNotice = "app/download_failed"_i18n;
             }
             downloadProgress.reset();
             if (screen != Screen::Music) {
@@ -362,8 +381,8 @@ private:
         } else if (downloadLabel) {
             const auto received = downloadProgress->received.load();
             const auto total = downloadProgress->total.load();
-            auto status = downloadProgress->cancelled ? "Cancelling download…" :
-                "Downloading " + downloadTitle + " · " + fileSize(received);
+            auto status = downloadProgress->cancelled ? "app/download_cancelling"_i18n :
+                getStr("app/download_progress", downloadTitle, fileSize(received));
             if (total && !downloadProgress->cancelled)
                 status += " / " + fileSize(total);
             if (downloadLabel->getFullText() != status)
@@ -372,7 +391,7 @@ private:
     }
 
     template <class Work>
-    void run(Operation kind, const char* pending, Work work)
+    void run(Operation kind, std::string pending, Work work)
     {
         if (!networkReady || job.valid())
             return;
@@ -382,19 +401,19 @@ private:
                 try {
                     work(reply);
                 } catch (const jellyfin::Error& error) {
-                    reply.error = error.what();
+                    reply.error = localizeError(error.what());
                     reply.status = error.status;
                 } catch (const std::exception&) {
-                    reply.error = "Could not process the Jellyfin response.";
+                    reply.error = "app/response_failed"_i18n;
                 }
                 return reply;
             });
             operation = kind;
-            message = pending;
+            message = std::move(pending);
             loginError = false;
             loadFailed = false;
         } catch (const std::exception&) {
-            message = "Could not start the Jellyfin request.";
+            message = "app/request_failed"_i18n;
             loginError = screen == Screen::Login;
             loadFailed = kind == Operation::Browse || kind == Operation::Libraries;
         }
@@ -406,8 +425,8 @@ private:
         dirty = true;
         message.clear();
         if (operation == Operation::SignOut) {
-            clearSession(reply.error.empty() || reply.status == 401 ? "Signed out."
-                : "Signed out on this Switch. Jellyfin could not confirm session revocation.");
+            clearSession(reply.error.empty() || reply.status == 401 ? "app/signed_out"_i18n
+                : "app/signout_unconfirmed"_i18n);
             return;
         }
         if (!reply.error.empty()) {
@@ -415,16 +434,16 @@ private:
                                         operation == Operation::Details)) {
                 try {
                     jellyfin::forgetLogin();
-                    clearSession("Your session expired. Sign in again.");
+                    clearSession("app/session_expired"_i18n);
                 } catch (const jellyfin::Error&) {
-                    clearSession("Your session expired. The SD card still has the old login.");
+                    clearSession("app/expired_local"_i18n);
                 }
                 return;
             }
             loadFailed = operation == Operation::Browse || operation == Operation::Libraries;
             const bool denied = operation == Operation::SignIn && (reply.status == 401 || reply.status == 403);
             message = denied
-                ? "Sign-in was denied. Check your username, password, and account access."
+                ? "app/sign_in_denied"_i18n
                 : std::move(reply.error);
             if (screen == Screen::Login) {
                 loginError = true;
@@ -435,14 +454,14 @@ private:
 
         switch (operation) {
             case Operation::Check:
-                message = "Jellyfin is reachable.";
+                message = "app/connection_ok"_i18n;
                 break;
             case Operation::SignIn:
                 session = std::move(reply.session);
                 try {
                     jellyfin::saveLogin(session, username);
                 } catch (const jellyfin::Error&) {
-                    saveWarning = "Signed in for this session. The SD card could not save the login.";
+                    saveWarning = "app/login_save_failed"_i18n;
                 }
                 screen = Screen::Home;
                 loadLibraries();
@@ -493,10 +512,10 @@ private:
     void checkConnection()
     {
         if (server.empty()) {
-            showLoginError("Enter a server address before checking the connection.", "server");
+            showLoginError("app/server_needed"_i18n, "server");
             return;
         }
-        run(Operation::Check, "Checking connection…", [address = server](Reply&) {
+        run(Operation::Check, "app/checking_connection"_i18n, [address = server](Reply&) {
             jellyfin::checkServer(address);
         });
     }
@@ -518,22 +537,22 @@ private:
             dirty = true;
             if (submit)
                 signIn();
-        }, "Jellyfin password", "Leave blank if your account has no password.", 256);
+        }, "app/password_prompt"_i18n, "app/password_hint"_i18n, 256);
     }
 
     void signIn()
     {
         if (server.empty()) {
-            showLoginError("Enter your Jellyfin server address.", "server");
+            showLoginError("app/server_missing"_i18n, "server");
         } else if (!server.starts_with("https://")) {
-            showLoginError("Sign-in requires an HTTPS server URL.", "server");
+            showLoginError("app/https_required"_i18n, "server");
         } else if (username.empty()) {
-            showLoginError("Enter your Jellyfin username.", "username");
+            showLoginError("app/username_missing"_i18n, "username");
         } else if (!password) {
             editPassword(true);
         } else {
             auto credential = std::exchange(password, std::nullopt);
-            run(Operation::SignIn, "Signing in…",
+            run(Operation::SignIn, "app/signing_in"_i18n,
                 [address = server, device = deviceId, user = username, secret = std::move(*credential)](Reply& reply) {
                     reply.session = jellyfin::signIn(address, device, user, secret);
                 });
@@ -542,7 +561,7 @@ private:
 
     void loadLibraries()
     {
-        run(Operation::Libraries, "Loading libraries…", [connection = session](Reply& reply) {
+        run(Operation::Libraries, "app/loading_libraries"_i18n, [connection = session](Reply& reply) {
             reply.page = jellyfin::libraries(connection);
         });
     }
@@ -558,7 +577,7 @@ private:
                 return jellyfin::homeFeed(connection);
             });
         } catch (const std::exception&) {
-            dashboardNotice = "Could not load the home shelves. Refresh to try again.";
+            dashboardNotice = "app/shelves_failed"_i18n;
         }
     }
 
@@ -567,21 +586,21 @@ private:
         try {
             jellyfin::forgetLogin();
         } catch (const jellyfin::Error& error) {
-            message = error.what();
+            message = localizeError(error.what());
             dirty = true;
             return;
         }
-        run(Operation::SignOut, "Signing out…", [connection = session](Reply&) {
+        run(Operation::SignOut, "app/signing_out"_i18n, [connection = session](Reply&) {
             jellyfin::signOut(connection);
         });
         if (!job.valid())
-            clearSession("Signed out on this Switch. Jellyfin could not confirm session revocation.");
+            clearSession("app/signout_unconfirmed"_i18n);
     }
 
     void loadItems()
     {
         itemPage = {};
-        run(Operation::Browse, folders.back().query.empty() ? "Loading titles…" : "Searching Jellyfin…",
+        run(Operation::Browse, folders.back().query.empty() ? "app/loading_titles"_i18n : "app/searching"_i18n,
             [connection = session, folder = folders.back(), limit = preferences.pageSize](Reply& reply) {
                 reply.page = jellyfin::children(connection, folder.id, folder.start, limit, folder.query);
             });
@@ -650,7 +669,7 @@ private:
 
     void loadDetails()
     {
-        run(Operation::Details, "Loading media details…", [connection = session, item = selected](Reply& reply) {
+        run(Operation::Details, "app/loading_details"_i18n, [connection = session, item = selected](Reply& reply) {
             reply.details = jellyfin::mediaDetails(connection, item);
         });
     }
@@ -770,13 +789,13 @@ private:
         auto* introText = new Box(Axis::COLUMN);
         introText->setGap(5);
         introRow->addView(introText);
-        introText->addView(cadran::kit::display("Sign in to Jellyfin", 32));
-        introText->addView(cadran::kit::label("A hostname uses HTTPS automatically.", 17, "cadran/text2"));
+        introText->addView(cadran::kit::display("app/login_title"_i18n, 32));
+        introText->addView(cadran::kit::label("app/https_default"_i18n, 17, "cadran/text2"));
 
         auto* card = new cadran::Card();
         card->setPadding(8, 12, 8, 12);
         form->addView(card);
-        auto* address = cell(card, "server", "Server address", server.empty() ? "Enter host or URL" : server, [this] {
+        auto* address = cell(card, "server", "app/server_address"_i18n, server.empty() ? "app/enter_host"_i18n : server, [this] {
             Application::getPlatform()->getImeManager()->openForText([this](std::string value) {
                 try {
                     auto normalized = jellyfin::serverUrl(std::move(value));
@@ -786,19 +805,19 @@ private:
                 } catch (const jellyfin::Error& error) {
                     server.clear();
                     password.reset();
-                    showLoginError(error.what(), "server");
+                    showLoginError(localizeError(error.what()), "server");
                     return;
                 }
                 message.clear();
                 loginError = false;
                 dirty = true;
-            }, "Jellyfin server address", "Include the port or base path if configured.", 255, server);
+            }, "app/server_prompt"_i18n, "app/server_hint"_i18n, 255, server);
         });
         cadran::List::row(address, "server");
 
         auto* user = new InputCell();
         user->setId("username");
-        user->init("Username", username, [this](std::string value) {
+        user->init("app/username"_i18n, username, [this](std::string value) {
             if (value.find_first_not_of(" \t\r\n") == std::string::npos)
                 value.clear();
             if (username != value)
@@ -807,7 +826,7 @@ private:
             message.clear();
             loginError = false;
             dirty = true;
-        }, "Enter username", "Use the username for your Jellyfin account.", 128);
+        }, "app/enter_username"_i18n, "app/username_hint"_i18n, 128);
         user->detail->setSingleLine(true);
         user->detail->setMaxWidth(500);
         user->addGestureRecognizer(new TapGestureRecognizer(user));
@@ -815,14 +834,14 @@ private:
         cadran::List::row(user, "user");
         card->addView(user);
 
-        const char* passwordValue = !password ? "Enter password" : password->empty() ? "No password" : "••••••••";
-        auto* secret = cell(card, "password", "Password", passwordValue, [this] { editPassword(false); });
+        const std::string passwordValue = !password ? "app/enter_password"_i18n : password->empty() ? "app/no_password"_i18n : "••••••••";
+        auto* secret = cell(card, "password", "app/password"_i18n, passwordValue, [this] { editPassword(false); });
         cadran::List::row(secret, "key");
-        secret->setAccessibilityValue(password && !password->empty() ? "Password entered" : passwordValue);
+        secret->setAccessibilityValue(password && !password->empty() ? "app/password_entered"_i18n : passwordValue);
 
         auto* actions = row(form);
-        auto* submit = button(actions, "sign-in", "Sign in", [this] { signIn(); }, true, true);
-        auto* check = button(actions, "check", "Check connection", [this] { checkConnection(); }, false, true);
+        auto* submit = button(actions, "sign-in", "app/sign_in"_i18n, [this] { signIn(); }, true, true);
+        auto* check = button(actions, "check", "app/check_connection"_i18n, [this] { checkConnection(); }, false, true);
         cadran::kit::fit_button(submit);
         cadran::kit::fit_button(check);
         cadran::kit::wrap(actions);
@@ -846,7 +865,7 @@ private:
             } else {
                 notice->addView(cadran::kit::icon(loginError ? "alert" : connected ? "check" : "server", 22, color));
             }
-            auto* status = cadran::kit::label(insecure ? "Connection checks support HTTP. Sign-in requires HTTPS."
+            auto* status = cadran::kit::label(insecure ? "app/http_check"_i18n
                                                        : message, 17, color);
             status->setShrink(1);
             notice->addView(status);
@@ -862,7 +881,7 @@ private:
             preferred = form->getView(std::exchange(loginFocus, nullptr));
     }
 
-    void homeShelf(Box* column, const char* id, const char* title, const char* empty,
+    void homeShelf(Box* column, const char* id, const std::string& title, const std::string& empty,
                    const jellyfin::Shelf& shelf)
     {
         auto* section = new Box(Axis::COLUMN);
@@ -872,7 +891,7 @@ private:
         section->addView(cadran::kit::display(title, 22));
 
         if (shelf.items.empty()) {
-            section->addView(cadran::kit::label(shelf.unavailable ? "Unavailable. Refresh to try again." : empty,
+            section->addView(cadran::kit::label(shelf.unavailable ? "app/shelf_unavailable"_i18n : empty,
                                                 16, "cadran/text2"));
             return;
         }
@@ -945,11 +964,11 @@ private:
         if (dashboard && !dashboard->serverVersion.empty())
             identity->addView(cadran::kit::label("Jellyfin " + dashboard->serverVersion, 14, "cadran/text2"));
 
-        auto* title = cadran::kit::label("Libraries", 15, "cadran/text2");
-        cadran::kit::set_kicker(title, "Libraries");
+        auto* title = cadran::kit::label("app/libraries"_i18n, 15, "cadran/text2");
+        cadran::kit::set_kicker(title, "app/libraries"_i18n);
         rail->addView(title);
         auto* libraries = scroll(rail, ScrollingBehavior::NATURAL);
-        libraries->getParent()->setAccessibilityLabel("Libraries");
+        libraries->getParent()->setAccessibilityLabel("app/libraries"_i18n);
         libraries->getParent()->setFocusable(!libraryPage.items.empty());
         libraries->setPadding(4, 8, 4, 4);
         libraries->setGap(0);
@@ -968,7 +987,7 @@ private:
             std::map<std::string, std::vector<const jellyfin::Item*>> groups;
             for (const auto& item : libraryPage.items) {
                 const auto kind = itemKind(item);
-                groups[kind == "Library" ? "Other libraries" : kind].push_back(&item);
+                groups[kind == "app/library"_i18n ? "app/other_libraries"_i18n : kind].push_back(&item);
             }
             for (const auto& [name, items] : groups) {
                 libraries->addView(cadran::kit::label(name, 14, "cadran/text2"));
@@ -981,14 +1000,14 @@ private:
         }
         restoreItem.clear();
 
-        auto* settings = cell(rail, "settings", "Settings", "", [this] {
+        auto* settings = cell(rail, "settings", "app/settings"_i18n, "", [this] {
             message.clear();
             screen = Screen::Settings;
             dirty = true;
         });
         cadran::List::row(settings, "settings");
         settings->setHeight(38);
-        auto* about = cell(rail, "about", "About", "", [this] {
+        auto* about = cell(rail, "about", "app/about"_i18n, "", [this] {
             message.clear();
             screen = Screen::About;
             dirty = true;
@@ -1005,8 +1024,8 @@ private:
         auto* heading = row(dashboardPane);
         heading->setJustifyContent(JustifyContent::SPACE_BETWEEN);
         heading->setAlignItems(AlignItems::CENTER);
-        heading->addView(cadran::kit::display("Home", 32));
-        button(heading, "refresh", loadFailed ? "Retry" : "Refresh", [this] { loadLibraries(); });
+        heading->addView(cadran::kit::display("app/home"_i18n, 32));
+        button(heading, "refresh", loadFailed ? "app/retry"_i18n : "app/refresh"_i18n, [this] { loadLibraries(); });
 
         if (!saveWarning.empty())
             label(dashboardPane, saveWarning, 17);
@@ -1016,21 +1035,21 @@ private:
             label(dashboardPane, dashboardNotice, 17);
         if (!dashboard) {
             if (homeJob.valid())
-                label(dashboardPane, "Loading your shelves…", 17);
+                label(dashboardPane, "app/loading_shelves"_i18n, 17);
             else if (!job.valid() && !loadFailed && dashboardNotice.empty())
-                label(dashboardPane, "There are no titles to show.", 17);
+                label(dashboardPane, "app/no_titles"_i18n, 17);
         } else {
             dashboardPane->setDefaultFocusedIndex(static_cast<int>(dashboardPane->getChildren().size()));
             auto* shelves = scroll(dashboardPane);
-            shelves->getParent()->setAccessibilityLabel("Home shelves");
+            shelves->getParent()->setAccessibilityLabel("app/home_shelves"_i18n);
             shelves->setPadding(8, 8, 16, 8);
             shelves->setGap(24);
             posters.setViewport(static_cast<ScrollingFrame*>(shelves->getParent()), true);
-            homeShelf(shelves, "resume", "Continue Watching", "Titles you start on Jellyfin appear here.", dashboard->resume);
-            homeShelf(shelves, "recent-movies", "Recent Movies", "No recent movies.", dashboard->movies);
-            homeShelf(shelves, "recent-series", "Recent Series", "No recent series.", dashboard->series);
+            homeShelf(shelves, "resume", "app/continue_watching"_i18n, "app/continue_empty"_i18n, dashboard->resume);
+            homeShelf(shelves, "recent-movies", "app/recent_movies"_i18n, "app/recent_movies_empty"_i18n, dashboard->movies);
+            homeShelf(shelves, "recent-series", "app/recent_series"_i18n, "app/recent_series_empty"_i18n, dashboard->series);
             if (!dashboard->favorites.items.empty() || dashboard->favorites.unavailable)
-                homeShelf(shelves, "favorites", "Favorites", "", dashboard->favorites);
+                homeShelf(shelves, "favorites", "app/favorites"_i18n, "", dashboard->favorites);
         }
 
         if (!homeFocus.empty()) {
@@ -1044,43 +1063,42 @@ private:
     {
         const auto& folder = folders.back();
         if (folders.size() > 1) {
-            std::string path = "Libraries";
+            std::string path = "app/libraries"_i18n;
             for (size_t i = 0; i + 1 < folders.size(); ++i)
                 path += "  ›  " + folders[i].title;
             label(body, path, 16)->setSingleLine(true);
         }
         label(body, folder.title, 34)->setSingleLine(true);
         auto* actions = row(body);
-        button(actions, "back", "Back", [this] { back(); });
-        auto* searchButton = button(actions, "search", folder.query.empty() ? "Search" : "Edit search", [this] {
+        button(actions, "back", "app/back"_i18n, [this] { back(); });
+        auto* searchButton = button(actions, "search", folder.query.empty() ? "app/search"_i18n : "app/edit_search"_i18n, [this] {
             Application::getPlatform()->getImeManager()->openForText([this](std::string query) {
                 search(std::move(query));
-            }, "Search " + folders.back().title, "Search by title in this folder and its subfolders.",
+            }, getStr("app/search_folder", folders.back().title), "app/search_hint"_i18n,
             96, folders.back().query);
         });
         if (!folder.query.empty())
-            button(actions, "clear-search", "Clear search", [this] { search({}); });
+            button(actions, "clear-search", "app/clear_search"_i18n, [this] { search({}); });
         if (loadFailed)
-            preferred = button(actions, "retry", "Retry", [this] { loadItems(); }, true);
+            preferred = button(actions, "retry", "app/retry"_i18n, [this] { loadItems(); }, true);
         if (canTurnPage(-1))
-            button(actions, "previous", "L Previous", [this] { turnPage(-1); });
+            button(actions, "previous", "app/nav_previous"_i18n, [this] { turnPage(-1); });
         if (canTurnPage(1))
-            button(actions, "next", "R Next", [this] { turnPage(1); });
+            button(actions, "next", "app/nav_next"_i18n, [this] { turnPage(1); });
         if (!folder.query.empty())
-            label(body, "Results for “" + folder.query + "”", 18)->setSingleLine(true);
+            label(body, getStr("app/search_results", folder.query), 18)->setSingleLine(true);
         if (!message.empty())
             label(body, message);
         if (itemPage.items.empty()) {
             if (!job.valid() && !loadFailed) {
-                label(body, folder.query.empty() ? "There are no titles on this page." : "No titles matched your search.");
+                label(body, folder.query.empty() ? "app/empty_page"_i18n : "app/no_matches"_i18n);
                 preferred = searchButton;
             }
             return;
         }
 
-        label(body, std::to_string(folder.start + 1) + "–" +
-                    std::to_string(folder.start + static_cast<int>(itemPage.items.size())) +
-                    " of " + std::to_string(itemPage.total) + " titles", 18);
+        label(body, getStr("app/item_range", folder.start + 1,
+                    folder.start + static_cast<int>(itemPage.items.size()), itemPage.total), 18);
         auto* list = scroll(body);
         list->setGap(PosterGallery::Gap);
         posters.setViewport(static_cast<ScrollingFrame*>(list->getParent()));
@@ -1105,19 +1123,19 @@ private:
     void detailsScreen()
     {
         const bool video = isVideo(selected);
-        const bool audio = selected.type == "Audio";
+        const bool audio = selected.type == "app/audio"_i18n;
         const auto year = selected.year ? " · " + std::to_string(selected.year) : "";
         if (!video) {
             label(body, selected.name, 34)->setSingleLine(true);
             label(body, itemKind(selected) + year);
             auto* actions = row(body);
-            preferred = button(actions, "back", folders.empty() ? "Back to Home" : "Back to titles", [this] { back(); });
+            preferred = button(actions, "back", folders.empty() ? "app/back_home"_i18n : "app/back_titles"_i18n, [this] { back(); });
             if (audio) {
-                preferred = button(actions, "play-music", "Play", [this] { screen = Screen::Music; dirty = true; }, true);
+                preferred = button(actions, "play-music", "app/play"_i18n, [this] { screen = Screen::Music; dirty = true; }, true);
                 downloadButton(actions);
             }
             auto* list = scroll(body, ScrollingBehavior::NATURAL);
-            label(list, selected.overview.empty() ? "No description is available." : selected.overview);
+            label(list, selected.overview.empty() ? "app/no_description"_i18n : selected.overview);
         } else {
             videoDetails(year);
         }
@@ -1129,7 +1147,7 @@ private:
 
     void downloadButton(Box* actions)
     {
-        auto* download = button(actions, "download", "Download original", [this] {
+        auto* download = button(actions, "download", "app/download_original"_i18n, [this] {
             detailsFocus = "download";
             startDownload();
         });
@@ -1173,25 +1191,25 @@ private:
                 if (!series.empty())
                     series += " · ";
                 if (media->seasonNumber)
-                    series += "S" + std::to_string(*media->seasonNumber);
+                    series += getStr("app/season_number", *media->seasonNumber);
                 if (media->episodeNumber)
-                    series += (media->seasonNumber ? " E" : "Episode ") + std::to_string(*media->episodeNumber);
+                    series += getStr(media->seasonNumber ? "app/season_episode" : "app/episode_number", *media->episodeNumber);
             }
             if (!series.empty())
                 info->addView(cadran::kit::label(series, 19, "cadran/text2"));
         }
         auto* actions = row(info);
         actions->setMarginTop(8);
-        button(actions, "back", "Back", [this] { back(); });
+        button(actions, "back", "app/back"_i18n, [this] { back(); });
         downloadButton(actions);
         if (media && !media->versions.empty()) {
             const auto& version = media->versions[mediaVersion];
-            trackChoice(actions, "audio-language", "Audio", version.audio, preferences.audio, false);
-            trackChoice(actions, "subtitle-language", "Subtitles", version.subtitles, preferences.subtitles, true);
+            trackChoice(actions, "audio-language", "app/audio"_i18n, version.audio, preferences.audio, false);
+            trackChoice(actions, "subtitle-language", "app/subtitles"_i18n, version.subtitles, preferences.subtitles, true);
         }
 
         auto* tabs = row(body);
-        const auto tab = [this, tabs](const char* id, const char* text, bool showMedia) {
+        const auto tab = [this, tabs](const char* id, const std::string& text, bool showMedia) {
             auto* view = button(tabs, id, text, [this, id, showMedia] {
                 if (showMediaDetails != showMedia) {
                     showMediaDetails = showMedia;
@@ -1202,33 +1220,33 @@ private:
             if (showMediaDetails == showMedia)
                 preferred = view;
         };
-        tab("details-overview", "Overview", false);
-        tab("details-media", "Media & tracks", true);
+        tab("details-overview", "app/overview"_i18n, false);
+        tab("details-media", "app/media_tracks"_i18n, true);
 
         auto* list = scroll(body, ScrollingBehavior::NATURAL);
         list->setPadding(2, 12, 12, 2);
-        list->getParent()->setAccessibilityLabel(showMediaDetails ? "Media and tracks" : "Title overview");
+        list->getParent()->setAccessibilityLabel(showMediaDetails ? "app/media_tracks_a11y"_i18n : "app/overview_a11y"_i18n);
         if (showMediaDetails) {
             if (media && !media->versions.empty())
                 mediaPanel(list);
             else if (media)
-                list->addView(cadran::kit::label("Jellyfin didn’t provide media information for this title.", 19, "cadran/text2"));
+                list->addView(cadran::kit::label("app/missing_media_info"_i18n, 19, "cadran/text2"));
         } else {
             auto* panels = row(list);
             panels->setAlignItems(AlignItems::FLEX_START);
             auto* summary = cadran::kit::card(false, true);
             summary->setGap(8);
             panels->addView(summary);
-            summary->addView(cadran::kit::display("Synopsis", 23));
+            summary->addView(cadran::kit::display("app/synopsis"_i18n, 23));
             const auto& synopsis = media && !media->overview.empty() ? media->overview : selected.overview;
             summary->addView(cadran::kit::label(synopsis.empty() ?
-                (job.valid() ? "Loading synopsis…" : "No synopsis available.") : synopsis, 20, "cadran/text2"));
+                (job.valid() ? "app/loading_synopsis"_i18n : "app/no_synopsis"_i18n) : synopsis, 20, "cadran/text2"));
             if (media && !media->cast.empty()) {
                 auto* cast = cadran::kit::card(false, false);
                 cast->setWidthPercentage(34);
                 cast->setGap(8);
                 panels->addView(cast);
-                cast->addView(cadran::kit::display("Cast", 23));
+                cast->addView(cadran::kit::display("app/cast"_i18n, 23));
                 for (const auto& actor : media->cast)
                     cast->addView(cadran::kit::label(actor, 18, "cadran/text2"));
             }
@@ -1236,7 +1254,7 @@ private:
         if (!message.empty()) {
             list->addView(cadran::kit::label(message, 18, "cadran/text2"));
             if (!job.valid() && !media)
-                button(list, "retry-details", "Retry details", [this] { loadDetails(); });
+                button(list, "retry-details", "app/retry_details"_i18n, [this] { loadDetails(); });
         }
     }
 
@@ -1252,13 +1270,13 @@ private:
             return card;
         };
         auto* specs = panel();
-        specs->addView(cadran::kit::display("Media versions", 23));
+        specs->addView(cadran::kit::display("app/media_versions"_i18n, 23));
         const auto& version = media->versions[mediaVersion];
         if (media->versions.size() > 1) {
             std::vector<std::string> names;
             for (const auto& candidate : media->versions)
-                names.push_back(candidate.name.empty() ? "Version " + std::to_string(names.size() + 1) : candidate.name);
-            choice(specs, "media-version", "Media version", names, mediaVersion, [this](int index) {
+                names.push_back(candidate.name.empty() ? getStr("app/version_number", names.size() + 1) : candidate.name);
+            choice(specs, "media-version", "app/media_version"_i18n, names, mediaVersion, [this](int index) {
                 mediaVersion = index;
                 detailsFocus = "media-version";
                 dirty = true;
@@ -1268,18 +1286,18 @@ private:
             name->setSingleLine(true);
             specs->addView(name);
         }
-        const auto metric = [this, specs](const char* key, const std::string& value) {
+        const auto metric = [this, specs](const std::string& key, const std::string& value) {
             auto* item = row(specs);
             item->setAlignItems(AlignItems::CENTER);
             item->setJustifyContent(JustifyContent::SPACE_BETWEEN);
             item->addView(cadran::kit::label(key, 17, "cadran/text2"));
-            item->addView(cadran::kit::label(value.empty() ? "Unavailable" : value, 18));
+            item->addView(cadran::kit::label(value.empty() ? "app/unavailable"_i18n : value, 18));
         };
-        metric("Video codec", version.videoCodec);
-        metric("Container", version.container);
-        metric("File size", version.size ? fileSize(version.size) : "");
-        trackList(panel(), "Audio", version.audio);
-        trackList(panel(), "Subtitles", version.subtitles);
+        metric("app/video_codec"_i18n, version.videoCodec);
+        metric("app/container"_i18n, version.container);
+        metric("app/file_size"_i18n, version.size ? fileSize(version.size) : "");
+        trackList(panel(), "app/audio"_i18n, version.audio);
+        trackList(panel(), "app/subtitles"_i18n, version.subtitles);
     }
 
     void choice(Box* parent, const std::string& id, const std::string& title,
@@ -1296,8 +1314,8 @@ private:
     void savePreferences()
     {
         if (!preferences.save())
-            message = "The SD card could not save your preferences.";
-        else if (message == "The SD card could not save your preferences.")
+            message = "app/prefs_failed"_i18n;
+        else if (message == "app/prefs_failed"_i18n)
             message.clear();
     }
 
@@ -1305,10 +1323,10 @@ private:
                      const std::vector<jellyfin::MediaTrack>& tracks, std::string& preference, bool subtitles)
     {
         std::vector<std::string> languages{""};
-        std::vector<std::string> options{"Server default"};
+        std::vector<std::string> options{"app/server_default"_i18n};
         if (subtitles) {
             languages.push_back("off");
-            options.push_back("Off");
+            options.push_back("app/off"_i18n);
         }
         for (const auto& track : tracks) {
             if (!track.language.empty() && track.language.size() <= 64 &&
@@ -1319,11 +1337,11 @@ private:
         }
         if (!preference.empty() && std::find(languages.begin(), languages.end(), preference) == languages.end()) {
             languages.push_back(preference);
-            options.push_back(preference + " (unavailable)");
+            options.push_back(getStr("app/language_unavailable", preference));
         }
         const int current = std::find(languages.begin(), languages.end(), preference) - languages.begin();
-        const std::string heading = subtitles ? "Preferred subtitle language" : "Preferred audio language";
-        auto* view = button(actions, id, title + " · " + (current == 0 ? "Default" : options[current]),
+        const std::string heading = subtitles ? "app/preferred_subtitles"_i18n : "app/preferred_audio"_i18n;
+        auto* view = button(actions, id, title + " · " + (current == 0 ? "app/default"_i18n : options[current]),
             [this, id, heading, &preference, options, current, languages] {
                 auto* picker = new Dropdown(heading, options, [this, id, &preference, languages](int index) {
                     preference = languages[index];
@@ -1344,9 +1362,9 @@ private:
     {
         list->addView(cadran::kit::display(title, 23));
         if (tracks.empty())
-            list->addView(cadran::kit::label("No tracks in this version.", 17, "cadran/text2"));
+            list->addView(cadran::kit::label("app/no_tracks"_i18n, 17, "cadran/text2"));
         for (const auto& track : tracks) {
-            const auto language = track.language.empty() ? "Unknown language" : track.language;
+            const auto language = track.language.empty() ? "app/unknown_language"_i18n : track.language;
             auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
             if (!track.codec.empty())
                 description += " · " + track.codec;
@@ -1356,24 +1374,35 @@ private:
 
     void settingsScreen()
     {
-        label(body, "Settings", 34);
+        label(body, "app/settings"_i18n, 34);
         auto* settings = scroll(body, ScrollingBehavior::NATURAL);
         auto* card = new cadran::Card();
         card->setPadding(16);
         card->setGap(6);
         settings->addView(card);
-        label(card, "Signed in as " + username, 24);
+        label(card, getStr("app/signed_in_as", username), 24);
         label(card, session.server, 18);
-        preferred = cell(card, "page-size", "Titles per page", std::to_string(preferences.pageSize), [this] {
-            preferences.pageSize = preferences.pageSize == 30 ? 50 : preferences.pageSize == 50 ? 100 : 30;
-            settingsFocus = "page-size";
+        const auto localeIndex = std::ranges::find(languageCodes, preferences.language) - languageCodes.begin();
+        choice(card, "app-language", "app/app_language"_i18n,
+               {"app/system_language"_i18n, "English", "Español"}, localeIndex, [this](int index) {
+            preferences.language = languageCodes[index];
+            settingsFocus = "app-language";
+            message.clear();
+            applyLanguage();
             savePreferences();
             dirty = true;
         });
-        choice(card, "theme", "Theme", {themeNames.begin(), themeNames.end()}, preferences.theme, [this](int index) {
+        choice(card, "theme", "app/theme"_i18n, {"app/theme_black"_i18n, "app/theme_white"_i18n,
+                "app/theme_amoled"_i18n, "app/theme_cinema"_i18n}, preferences.theme, [this](int index) {
             preferences.theme = index;
             settingsFocus = "theme";
             applyTheme();
+            savePreferences();
+            dirty = true;
+        });
+        preferred = cell(card, "page-size", "app/titles_per_page"_i18n, std::to_string(preferences.pageSize), [this] {
+            preferences.pageSize = preferences.pageSize == 30 ? 50 : preferences.pageSize == 50 ? 100 : 30;
+            settingsFocus = "page-size";
             savePreferences();
             dirty = true;
         });
@@ -1394,35 +1423,37 @@ private:
             view->setActionsAvailable(!job.valid());
             card->addView(view);
         };
-        toggle("poster-colors", "Use poster colors for the background", preferences.posterColors);
-        toggle("group-libraries", "Group libraries by type", preferences.groupLibraries);
+        toggle("poster-colors", "app/poster_colors"_i18n, preferences.posterColors);
+        toggle("group-libraries", "app/group_libraries"_i18n, preferences.groupLibraries);
         auto* actions = row(body);
-        button(actions, "back", "Back", [this] { back(); });
-        button(actions, "check", "Check connection", [this] { checkConnection(); });
-        button(actions, "sign-out", "Sign out", [this] {
-            auto* dialog = new Dialog("Sign out of Jellyfin on this Switch?");
-            dialog->addButton("Cancel", [] {});
-            dialog->addButton("Sign out", [this] { signOut(); });
+        button(actions, "back", "app/back"_i18n, [this] { back(); });
+        button(actions, "check", "app/check_connection"_i18n, [this] { checkConnection(); });
+        button(actions, "sign-out", "app/sign_out"_i18n, [this] {
+            auto* dialog = new Dialog("app/confirm_signout"_i18n);
+            dialog->addButton("app/cancel"_i18n, [] {});
+            dialog->addButton("app/sign_out"_i18n, [this] { signOut(); });
             dialog->open();
         });
         if (!message.empty())
             label(body, message);
-        if (auto* restored = body->getView(std::exchange(settingsFocus, {})))
-            preferred = restored;
+        const auto focus = std::exchange(settingsFocus, {});
+        if (!focus.empty())
+            if (auto* restored = body->getView(focus))
+                preferred = restored;
     }
 
     void aboutScreen()
     {
-        body->addView(cadran::kit::display("About Jellyfin NX", 34));
+        body->addView(cadran::kit::display("app/about_title"_i18n, 34));
         auto* card = cadran::kit::top_card(false);
         card->setGap(10);
         body->addView(card);
-        card->addView(cadran::kit::kicker("info", "Nintendo Switch homebrew"));
+        card->addView(cadran::kit::kicker("info", "app/homebrew"_i18n));
         card->addView(cadran::kit::display(std::string("Jellyfin NX  v") + AppVersion, 24));
-        card->addView(cadran::kit::label("Browse your Jellyfin libraries with a controller or touch.", 18));
+        card->addView(cadran::kit::label("app/about_description"_i18n, 18));
         if (dashboard && !dashboard->serverVersion.empty())
-            card->addView(cadran::kit::label("Connected to Jellyfin " + dashboard->serverVersion, 17, "cadran/text2"));
-        preferred = button(row(body), "back", "Back to Home", [this] { back(); });
+            card->addView(cadran::kit::label(getStr("app/connected_version", dashboard->serverVersion), 17, "cadran/text2"));
+        preferred = button(row(body), "back", "app/back_home"_i18n, [this] { back(); });
     }
 
     void render()
@@ -1454,11 +1485,11 @@ private:
         if (!session.token.empty() && screen != Screen::Music && (downloadJob.valid() || !downloadNotice.empty())) {
             auto* status = row(body);
             status->setAlignItems(AlignItems::CENTER);
-            downloadLabel = label(status, downloadJob.valid() ? "Starting download…" : downloadNotice, 16);
+            downloadLabel = label(status, downloadJob.valid() ? "app/download_starting"_i18n : downloadNotice, 16);
             downloadLabel->setGrow(1);
             downloadLabel->setShrink(1);
             downloadLabel->setSingleLine(true);
-            button(status, "download-action", downloadJob.valid() ? "Cancel download" : "Dismiss", [this] {
+            button(status, "download-action", downloadJob.valid() ? "app/download_cancel"_i18n : "app/dismiss"_i18n, [this] {
                 if (downloadJob.valid()) {
                     downloadProgress->cancelled = true;
                 } else {
@@ -1467,6 +1498,10 @@ private:
                 }
             });
         }
+        frame->updateActionHint(BUTTON_B, "app/back"_i18n);
+        frame->updateActionHint(BUTTON_LB, "app/previous_page"_i18n);
+        frame->updateActionHint(BUTTON_RB, "app/next_page"_i18n);
+        frame->updateActionHint(BUTTON_START, "hints/exit"_i18n);
         frame->setActionAvailable(BUTTON_B, !job.valid() && screen != Screen::Login && screen != Screen::Home);
         frame->setActionAvailable(BUTTON_LB, canTurnPage(-1));
         frame->setActionAvailable(BUTTON_RB, canTurnPage(1));

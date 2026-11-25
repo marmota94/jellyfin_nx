@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "music_player.hpp"
 
+#include "localized_error.hpp"
 #include "poster_gallery.hpp"
 
 #include <SDL.h>
@@ -12,7 +13,6 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <future>
 #include <stdexcept>
 #include <system_error>
@@ -60,7 +60,7 @@ public:
     {
         setId("music-waveform");
         setHeight(70);
-        setAccessibilityLabel("Audio waveform");
+        setAccessibilityLabel("music/waveform"_i18n);
     }
 
     static void SDLCALL receive(void* context, Uint8* stream, int size)
@@ -188,15 +188,15 @@ struct MusicPlayer::Playback {
 
         auto* title = addLabel(right, item.name, 34);
         title->setSingleLine(true);
-        status = addLabel(right, "Preparing audio…", 17, "cadran/text2");
+        status = addLabel(right, "music/preparing"_i18n, 17, "cadran/text2");
         status->setId("music-status");
 
         auto* controls = new Box(Axis::ROW);
         controls->setGap(10);
         right->addView(controls);
-        playButton = addButton(controls, "music-play", "Pause", [this] { toggle(); });
-        addButton(controls, "music-back-10", "−10 sec", [this] { seek(-10); });
-        addButton(controls, "music-next-10", "+10 sec", [this] { seek(10); });
+        playButton = addButton(controls, "music-play", "music/pause"_i18n, [this] { toggle(); });
+        addButton(controls, "music-back-10", getStr("music/seek_back", 10), [this] { seek(-10); });
+        addButton(controls, "music-next-10", getStr("music/seek_forward", 10), [this] { seek(10); });
 
         auto* lyricsPanel = new Box(Axis::COLUMN);
         lyricsPanel->setGap(8);
@@ -205,7 +205,7 @@ struct MusicPlayer::Playback {
         lyricsPanel->setCornerRadius(14);
         lyricsPanel->setThemeColor("backgroundColor", "cadran/surf");
         right->addView(lyricsPanel);
-        lyricStatus = addLabel(lyricsPanel, "Loading lyrics…", 17, "cadran/text2");
+        lyricStatus = addLabel(lyricsPanel, "music/loading_lyrics"_i18n, 17, "cadran/text2");
         for (std::size_t i = 0; i < lyricLabels.size(); ++i) {
             lyricLabels[i] = addLabel(lyricsPanel, "", i == 1 ? 26 : 19, i == 1 ? "cadran/text" : "cadran/text2");
             lyricLabels[i]->setSingleLine(true);
@@ -218,7 +218,7 @@ struct MusicPlayer::Playback {
                 return jellyfin::audioStream(session, item, cancelled);
             });
         } catch (const std::system_error&) {
-            status->setText("Could not prepare audio.");
+            status->setText("music/prepare_failed"_i18n);
         }
         try {
             extrasJob = std::async(std::launch::async, [this, session, item] {
@@ -239,7 +239,7 @@ struct MusicPlayer::Playback {
                 return extras;
             });
         } catch (const std::system_error&) {
-            lyricStatus->setText("No lyrics available");
+            lyricStatus->setText("music/no_lyrics"_i18n);
         }
     }
 
@@ -319,7 +319,7 @@ struct MusicPlayer::Playback {
             return;
         if (ended) {
             if (Mix_PlayMusic(music, 0) != 0) {
-                status->setText("Could not replay this track.");
+                status->setText("music/replay_failed"_i18n);
                 return;
             }
             position = 0;
@@ -328,14 +328,14 @@ struct MusicPlayer::Playback {
             position = elapsed();
             Mix_PauseMusic();
             visualizer->playing = false;
-            playButton->setText("Resume");
+            playButton->setText("music/resume"_i18n);
             return;
         } else {
             Mix_ResumeMusic();
         }
         started = Clock::now();
         visualizer->playing = true;
-        playButton->setText("Pause");
+        playButton->setText("music/pause"_i18n);
     }
 
     void seek(double offset)
@@ -382,10 +382,10 @@ struct MusicPlayer::Playback {
                 audio = audioJob.get();
                 openAudio();
             } catch (const jellyfin::Error& error) {
-                status->setText(error.what());
+                status->setText(localizeError(error.what()));
                 closeAudio();
             } catch (const std::exception&) {
-                status->setText("Could not play this track.");
+                status->setText("music/play_failed"_i18n);
                 closeAudio();
             }
         }
@@ -394,29 +394,27 @@ struct MusicPlayer::Playback {
                 auto extras = extrasJob.get();
                 lyrics = std::move(extras.lyrics);
                 synced = !lyrics.empty() && lyrics.front().seconds >= 0;
-                lyricStatus->setText(lyrics.empty() ? "No lyrics available" : synced ? "Synced lyrics" : "Lyrics preview");
+                lyricStatus->setText(getStr(lyrics.empty() ? "music/no_lyrics" : synced ? "music/synced_lyrics" : "music/lyrics_preview"));
                 if (PosterGallery::loadImage(image, extras.cover)) {
                     placeholder->setVisibility(Visibility::GONE);
                     image->setVisibility(Visibility::VISIBLE);
                 }
             } catch (const std::exception&) {
-                lyricStatus->setText("No lyrics available");
+                lyricStatus->setText("music/no_lyrics"_i18n);
             }
         }
         if (music && visualizer->playing && !Mix_PlayingMusic()) {
             position = elapsed();
             visualizer->playing = false;
             ended = true;
-            playButton->setText("Replay");
+            playButton->setText("music/replay"_i18n);
         }
         const double time = elapsed();
         if (music) {
             const int seconds = static_cast<int>(time);
             if (seconds != lastSecond || visualizer->playing != lastPlaying || ended != lastEnded) {
-                char message[64];
-                std::snprintf(message, sizeof(message), "%s · %d:%02d",
-                              ended ? "Finished" : visualizer->playing ? "Playing" : "Paused", seconds / 60, seconds % 60);
-                status->setText(message);
+                status->setText(getStr(ended ? "music/finished" : visualizer->playing ? "music/playing" : "music/paused",
+                    seconds / 60, seconds % 60));
                 lastSecond = seconds;
                 lastPlaying = visualizer->playing;
                 lastEnded = ended;
