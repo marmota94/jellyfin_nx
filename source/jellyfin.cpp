@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <unistd.h>
@@ -27,6 +28,7 @@ constexpr size_t MaxSavedLogin = 4096;
 struct Response {
     std::string body;
     size_t limit;
+    bool tooLarge = false;
 };
 
 bool safeId(std::string_view id)
@@ -37,11 +39,23 @@ bool safeId(std::string_view id)
     });
 }
 
+bool safeItemId(std::string_view id)
+{
+    return safeId(id) && id != "." && id != "..";
+}
+
+int checkCancellation(void* context, curl_off_t, curl_off_t, curl_off_t, curl_off_t) noexcept
+{
+    return static_cast<const std::atomic<bool>*>(context)->load(std::memory_order_relaxed);
+}
+
 size_t receive(char* data, size_t size, size_t count, void* context) noexcept
 {
     auto& response = *static_cast<Response*>(context);
-    if (size && count > (response.limit - response.body.size()) / size)
+    if (size && count > (response.limit - response.body.size()) / size) {
+        response.tooLarge = true;
         return 0;
+    }
     const size_t bytes = size * count;
     try {
         response.body.append(data, bytes);
@@ -52,8 +66,12 @@ size_t receive(char* data, size_t size, size_t count, void* context) noexcept
 }
 
 std::string transfer(const Session& session, const std::string& target, const std::string* post,
-                     const char* accept, size_t limit)
+                     const char* accept, size_t limit, const std::atomic<bool>* cancelled = nullptr,
+                     long timeoutMs = 8000)
 {
+    if (cancelled && cancelled->load(std::memory_order_relaxed))
+        throw Error("The request was cancelled.");
+
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl)
         throw Error("Could not initialize the HTTP client.");
@@ -87,11 +105,16 @@ std::string transfer(const Session& session, const std::string& target, const st
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_PROXY, "");
     curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT_MS, 3000L);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, 8000L);
+    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, timeoutMs);
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, receive);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
     curl_easy_setopt(curl.get(), CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
+    if (cancelled) {
+        curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, checkCancellation);
+        curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, cancelled);
+    }
 #ifdef __SWITCH__
     // The console's trust store can lack Let's Encrypt's current roots.
     curl_easy_setopt(curl.get(), CURLOPT_CAINFO, "romfs:/letsencrypt-roots.pem");
@@ -102,6 +125,10 @@ std::string transfer(const Session& session, const std::string& target, const st
     }
 
     const auto result = curl_easy_perform(curl.get());
+    if (result == CURLE_ABORTED_BY_CALLBACK)
+        throw Error("The request was cancelled.");
+    if (response.tooLarge)
+        throw Error("The server response is too large for the app.");
     if (result != CURLE_OK)
         throw Error(std::string("Connection failed: ") + curl_easy_strerror(result));
 
@@ -130,6 +157,57 @@ std::string getText(const Json& object, const char* key)
 {
     const auto field = object.find(key);
     return field != object.end() && field->is_string() ? field->get<std::string>() : std::string{};
+}
+
+std::optional<std::uint64_t> getUnsigned(const Json& object, const char* key)
+{
+    const auto field = object.find(key);
+    if (field == object.end() || !field->is_number_integer())
+        return std::nullopt;
+    if (field->is_number_unsigned())
+        return field->get<std::uint64_t>();
+    const auto value = field->get<std::int64_t>();
+    if (value < 0)
+        return std::nullopt;
+    return static_cast<std::uint64_t>(value);
+}
+
+MediaVersion readMediaVersion(const Json& source, const std::string& fallbackName)
+{
+    MediaVersion version;
+    version.id = getText(source, "Id");
+    version.name = getText(source, "Name");
+    if (version.name.empty())
+        version.name = fallbackName;
+    version.container = getText(source, "Container");
+    version.size = getUnsigned(source, "Size").value_or(0);
+
+    const auto streams = source.find("MediaStreams");
+    if (streams == source.end() || !streams->is_array())
+        return version;
+    for (const auto& stream : *streams) {
+        if (!stream.is_object())
+            continue;
+        const auto type = getText(stream, "Type");
+        if (type == "Video") {
+            if (version.videoCodec.empty())
+                version.videoCodec = getText(stream, "Codec");
+            continue;
+        }
+        if (type != "Audio" && type != "Subtitle")
+            continue;
+
+        MediaTrack track;
+        if (const auto index = getUnsigned(stream, "Index"); index && *index <= std::numeric_limits<int>::max())
+            track.index = static_cast<int>(*index);
+        track.title = getText(stream, "DisplayTitle");
+        if (track.title.empty())
+            track.title = getText(stream, "Title");
+        track.language = getText(stream, "Language");
+        track.codec = getText(stream, "Codec");
+        (type == "Audio" ? version.audio : version.subtitles).push_back(std::move(track));
+    }
+    return version;
 }
 
 int getNumber(const Json& object, const char* key)
@@ -166,6 +244,14 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
         const auto images = entry.find("ImageTags");
         if (images != entry.end() && images->is_object())
             item.posterTag = getText(*images, "Primary");
+        if (item.type == "Audio" && item.posterTag.empty()) {
+            const auto albumId = getText(entry, "AlbumId");
+            const auto albumPoster = getText(entry, "AlbumPrimaryImageTag");
+            if (safeItemId(albumId) && safeId(albumPoster)) {
+                item.posterId = albumId;
+                item.posterTag = albumPoster;
+            }
+        }
         const auto userData = entry.find("UserData");
         if (userData != entry.end() && userData->is_object()) {
             const auto percentage = userData->find("PlayedPercentage");
@@ -451,13 +537,81 @@ Page children(const Session& session, const std::string& parent, int start, int 
     return readPage(request(session, target));
 }
 
-std::string poster(const Session& session, const std::string& itemId, const std::string& tag)
+MediaDetails mediaDetails(const Session& session, const Item& item)
+{
+    if (!safeItemId(item.id) || !safeId(session.userId))
+        throw Error("Jellyfin returned an invalid item or user ID.");
+
+    const auto document = request(session, "/Items/" + item.id + "?UserId=" + session.userId);
+    MediaDetails result;
+    result.overview = getText(document, "Overview");
+    if (result.overview.empty())
+        result.overview = item.overview;
+
+    if (const auto people = document.find("People"); people != document.end() && people->is_array()) {
+        for (const auto& person : *people) {
+            if (!person.is_object())
+                continue;
+            const auto type = getText(person, "Type");
+            if (type != "Actor" && type != "GuestStar")
+                continue;
+            auto name = getText(person, "Name");
+            if (name.empty())
+                continue;
+            const auto role = getText(person, "Role");
+            result.cast.push_back(role.empty() ? std::move(name) : name + " as " + role);
+        }
+    }
+
+    if (const auto sources = document.find("MediaSources"); sources != document.end() && sources->is_array()) {
+        for (const auto& source : *sources) {
+            if (source.is_object())
+                result.versions.push_back(readMediaVersion(source, item.name));
+        }
+    }
+    if (result.versions.empty()) {
+        auto version = readMediaVersion(document, item.name);
+        if (!version.container.empty() || !version.videoCodec.empty() || version.size ||
+            !version.audio.empty() || !version.subtitles.empty())
+            result.versions.push_back(std::move(version));
+    }
+    return result;
+}
+
+std::string audioStream(const Session& session, const Item& item, const std::atomic<bool>& cancelled)
+{
+    if (item.type != "Audio" || !safeItemId(item.id))
+        throw Error("Choose a valid music track.");
+    auto data = transfer(session, "/Audio/" + item.id +
+                         "/stream.mp3?AudioCodec=mp3&AudioBitRate=192000&MaxAudioChannels=2&EnableAutoStreamCopy=false",
+                         nullptr, "Accept: audio/mpeg", 24 * 1024 * 1024, &cancelled, 90000);
+    if (data.empty())
+        throw Error("Jellyfin returned an empty audio stream.");
+    return data;
+}
+
+std::string lyrics(const Session& session, const Item& item, const std::atomic<bool>* cancelled)
+{
+    if (item.type != "Audio" || !safeItemId(item.id))
+        throw Error("Choose a valid music track.");
+    try {
+        return transfer(session, "/Audio/" + item.id + "/Lyrics", nullptr, "Accept: application/json",
+                        512 * 1024, cancelled);
+    } catch (const Error& error) {
+        if (error.status == 404)
+            return {};
+        throw;
+    }
+}
+
+std::string poster(const Session& session, const std::string& itemId, const std::string& tag,
+                   const std::atomic<bool>* cancelled)
 {
     if (!safeId(itemId) || !safeId(tag) || itemId == "." || itemId == "..")
         return {};
     return transfer(session, "/Items/" + itemId + "/Images/Primary?tag=" + tag +
         "&maxWidth=240&maxHeight=360&quality=82&format=Jpg",
-        nullptr, "Accept: image/jpeg, image/png", 256 * 1024);
+        nullptr, "Accept: image/jpeg, image/png", 256 * 1024, cancelled);
 }
 
 void signOut(const Session& session)

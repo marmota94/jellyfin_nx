@@ -14,7 +14,7 @@ From the repository root, initialize the pinned Aurore submodule.
 git submodule update --init
 ```
 
-With CMake and devkitPro's `switch-dev`, `switch-curl` and `switch-zlib`
+With CMake and devkitPro's `switch-dev`, `switch-curl`, `switch-zlib` and `switch-sdl2_mixer`
 installed, build the app and check its NRO and asset headers.
 
 ```sh
@@ -45,9 +45,19 @@ resources bundled inside it.
 4. Open a library to browse its posters. Use **Search** to find titles inside
    the current folder or its subfolders and **L/R** to change pages. Select
    a poster to open a folder, season, or title details. **B** goes up a level.
-5. Open **Settings** at the bottom of the sidebar to change the number of titles
-   per page, check the server connection, or sign out. **About** shows app and
-   server versions. Press **+** to exit.
+5. Open a movie or episode to read its synopsis and cast. Choose a media version
+   to see its codec, file size, and tracks. Preferred audio and subtitle
+   languages are saved for future video playback support.
+6. Select **Download original** on a movie, episode, or track to save it to
+   `/switch/jellyfin_nx/downloads/`. You can browse while the download runs or
+   cancel it from the progress bar. A track's **Play** button opens the music
+   player with cover art, a waveform, and synced lyrics when Jellyfin provides
+   them from an LRC file. The player buffers up to 24 MiB of MP3 audio per track.
+7. Open **Settings** at the bottom of the sidebar to switch among Black, White,
+   AMOLED, and Cinema Red, enable poster-colored backgrounds, group libraries
+   by type, change page size, check the connection, or sign out. Display
+   preferences persist on the SD card. **About** shows app and server versions.
+   Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
 Sign-in uses HTTPS. The app saves the server, account name, and Jellyfin session
@@ -64,7 +74,7 @@ for Switch firmware whose trust store lacks them.
 Run `python3 tests/test_jellyfin.py` with a C++23 compiler, OpenSSL, pkg-config,
 and libcurl development headers. It starts a local mock server over HTTPS and
 checks sign-in, saved sessions, library browsing, search, posters, pagination,
-and sign-out.
+media metadata, music requests, original downloads, and sign-out.
 
 Jellyfin NX is licensed under GPL-3.0-or-later because it uses Aurore's Cadran
 UI. Aurore and its bundled assets retain their respective licenses in the

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <deque>
 #include <future>
+#include <optional>
 
 #include "jellyfin.hpp"
 
@@ -94,7 +95,7 @@ public:
         detail->setThemeColor("textColor", "cadran/text2");
         tile->addView(detail);
 
-        tiles.push_back({item.posterId.empty() ? item.id : item.posterId, item.posterTag, image, placeholder});
+        tiles.push_back({item.posterId.empty() ? item.id : item.posterId, item.posterTag, tile, image, placeholder});
         return tile;
     }
 
@@ -129,6 +130,42 @@ public:
     {
         ++sessionGeneration;
         cache.clear();
+    }
+
+    std::optional<NVGcolor> focusColor(aurore::View* focus)
+    {
+        auto tile = std::ranges::find_if(tiles, [focus](const Tile& candidate) { return candidate.view == focus; });
+        if (tile == tiles.end() || !tile->image->getTexture())
+            return {};
+        if (tile->sampledColor)
+            return tile->color;
+        const auto entry = std::ranges::find_if(cache, [&](const Entry& candidate) {
+            return candidate.id == tile->id && candidate.tag == tile->tag;
+        });
+        if (entry == cache.end())
+            return {};
+
+        tile->sampledColor = true;
+        int width = 0, height = 0;
+        const auto* data = reinterpret_cast<const unsigned char*>(entry->data.data());
+        auto* pixels = nvgDecodeImageMem(data, static_cast<int>(entry->data.size()), &width, &height);
+        if (!pixels)
+            return {};
+        float rgb[3]{};
+        float weight = 0;
+        for (int i = 0; i < width * height; i += 11) {
+            const auto* pixel = pixels + 4 * i;
+            const int spread = std::max({pixel[0], pixel[1], pixel[2]}) -
+                               std::min({pixel[0], pixel[1], pixel[2]});
+            const float emphasis = (16 + spread) * (pixel[3] / 255.0f);
+            for (int channel = 0; channel < 3; ++channel)
+                rgb[channel] += pixel[channel] * emphasis;
+            weight += emphasis;
+        }
+        nvgFreeImageData(pixels);
+        if (weight > 0)
+            tile->color = nvgRGBf(rgb[0] / (255 * weight), rgb[1] / (255 * weight), rgb[2] / (255 * weight));
+        return tile->color;
     }
 
     void wait()
@@ -209,9 +246,12 @@ private:
     struct Tile {
         std::string id;
         std::string tag;
+        aurore::View* view;
         aurore::Image* image;
         aurore::View* placeholder;
         bool loaded = false;
+        std::optional<NVGcolor> color;
+        bool sampledColor = false;
     };
 
     struct Entry {

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "download.hpp"
 #include "jellyfin.hpp"
+#include "preferences.hpp"
 
 #include <curl/curl.h>
 #include <cassert>
@@ -15,6 +17,19 @@ int main(int argc, char** argv)
     const std::string badHostname = argv[3];
     const std::filesystem::path loginFile = "sdmc:/switch/jellyfin_nx/session.json";
     assert(!jellyfin::loadLogin());
+
+    auto preferences = Preferences::load();
+    assert(preferences.theme == 0 && !preferences.posterColors && !preferences.groupLibraries);
+    preferences.theme = 3;
+    preferences.posterColors = preferences.groupLibraries = true;
+    preferences.audio = "spa";
+    preferences.subtitles = "off";
+    assert(preferences.save());
+    preferences.pageSize = 50;
+    assert(preferences.save());
+    preferences = Preferences::load();
+    assert(preferences.theme == 3 && preferences.posterColors && preferences.groupLibraries);
+    assert(preferences.pageSize == 50 && preferences.audio == "spa" && preferences.subtitles == "off");
 
     jellyfin::checkServer(https + "/");
     jellyfin::checkServer(http);
@@ -92,14 +107,67 @@ int main(int argc, char** argv)
     assert(results.total == 1 && results.items.at(0).id == "movie-01");
     assert(jellyfin::children(session, "movies", 0, 30, "no matching title").items.empty());
 
+    const auto details = jellyfin::mediaDetails(session, movies.items[0]);
+    assert(details.overview == "A more complete synopsis.");
+    assert((details.cast == std::vector<std::string>{"Greta James as Pilot", "Gita Singh"}));
+    assert(details.versions.size() == 2);
+    const auto& primary = details.versions[0];
+    assert(primary.id == "version-4k" && primary.name == "4K" && primary.container == "mkv");
+    assert(primary.videoCodec == "hevc" && primary.size == 12345678901ULL);
+    assert(primary.audio.size() == 2 && primary.subtitles.size() == 1);
+    assert(primary.audio[0].index == 0 && primary.audio[0].title == "English 5.1");
+    assert(primary.audio[0].language == "eng" && primary.audio[0].codec == "dts");
+    assert(primary.audio[1].language == "spa" && primary.audio[1].title == "Latin American Spanish");
+    assert(primary.subtitles[0].index == 3 && primary.subtitles[0].language == "spa");
+    assert(details.versions[1].videoCodec == "h264" && details.versions[1].subtitles.empty());
+    auto invalidItem = movies.items[0];
+    invalidItem.id = "..";
+    expectError(0, [&] { jellyfin::mediaDetails(session, invalidItem); });
+
     const auto series = jellyfin::children(session, "shows", 0, 30);
     assert(series.items.size() == 1 && series.items[0].folder);
     const auto seasons = jellyfin::children(session, series.items[0].id, 0, 30);
     assert(seasons.items.size() == 1 && seasons.items[0].folder);
     const auto episodes = jellyfin::children(session, seasons.items[0].id, 0, 30);
     assert(episodes.items.size() == 1 && !episodes.items[0].folder);
-    assert(jellyfin::children(session, "music", 0, 30).items.empty());
+    auto episodeWithOverview = episodes.items[0];
+    episodeWithOverview.overview = "Synopsis from the library.";
+    const auto episodeDetails = jellyfin::mediaDetails(session, episodeWithOverview);
+    assert(episodeDetails.overview == "Synopsis from the library.");
+    assert(episodeDetails.versions.size() == 1 && episodeDetails.versions[0].videoCodec == "h264");
+    assert(episodeDetails.versions[0].audio.size() == 1 && episodeDetails.versions[0].audio[0].index == -1);
+    const auto music = jellyfin::children(session, "music", 0, 30);
+    assert(music.items.size() == 1 && music.items[0].posterId == "album-1" && music.items[0].posterTag == "mock-cover");
+    const auto& track = music.items[0];
+    assert(jellyfin::poster(session, track.posterId, track.posterTag).starts_with("\x89PNG"));
+    std::atomic<bool> cancelAudio{false};
+    assert(jellyfin::audioStream(session, track, cancelAudio) == "fixture-audio-data");
+    assert(jellyfin::lyrics(session, track, &cancelAudio).find("Along the river") != std::string::npos);
+    auto withoutLyrics = track;
+    withoutLyrics.id = "no-lyrics";
+    assert(jellyfin::lyrics(session, withoutLyrics).empty());
+    cancelAudio = true;
+    expectError(0, [&] { jellyfin::audioStream(session, track, cancelAudio); });
+    expectError(0, [&] { jellyfin::lyrics(session, track, &cancelAudio); });
     expectError(0, [&] { jellyfin::children(session, "invalid&query", 0, 30); });
+
+    jellyfin::DownloadProgress interrupted;
+    interrupted.cancelled = true;
+    expectError(0, [&] { jellyfin::download(session, movies.items[0], interrupted); });
+    const std::filesystem::path downloadDirectory = loginFile.parent_path() / "downloads";
+    assert(!std::filesystem::exists(downloadDirectory));
+    jellyfin::DownloadProgress downloadProgress;
+    const auto downloaded = jellyfin::download(session, movies.items[0], downloadProgress);
+    const std::string expectedMedia = "fixture-video-data";
+    assert(std::filesystem::path(downloaded) == downloadDirectory / "Movie 01 [movie-01].mp4");
+    assert(downloadProgress.received == expectedMedia.size() && downloadProgress.total == expectedMedia.size());
+    jellyfin::DownloadProgress duplicate;
+    expectError(0, [&] { jellyfin::download(session, movies.items[0], duplicate); });
+    std::ifstream media(downloaded, std::ios::binary);
+    const std::string mediaBytes((std::istreambuf_iterator<char>(media)), {});
+    assert(mediaBytes == expectedMedia);
+    media.close();
+    assert(std::filesystem::remove(downloaded) && std::filesystem::is_empty(downloadDirectory));
 
     jellyfin::forgetLogin();
     assert(!jellyfin::loadLogin() && !std::filesystem::exists(loginFile));

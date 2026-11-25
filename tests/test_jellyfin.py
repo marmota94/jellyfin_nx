@@ -65,7 +65,7 @@ class Jellyfin(BaseHTTPRequestHandler):
 
         query = parse_qs(path.query)
         posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107),
-                   "show-1": (21, 90, 122)}
+                   "show-1": (21, 90, 122), "album-1": (29, 52, 106)}
         if path.path == "/jellyfin/Users/viewer-id/Images/Primary":
             assert query["maxWidth"] == ["96"] and query["maxHeight"] == ["96"]
             if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
@@ -80,7 +80,59 @@ class Jellyfin(BaseHTTPRequestHandler):
         if path.path.endswith("/Images/Primary"):
             return self.reply(404)
 
+        if path.path == "/jellyfin/Items/movie-01/Download":
+            payload = b"fixture-video-data"
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Disposition", 'attachment; filename="../../attempt.mp4"')
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if path.path == "/jellyfin/Audio/audio-1/stream.mp3":
+            assert self.headers["Accept"] == "audio/mpeg"
+            assert query == {"AudioCodec": ["mp3"], "AudioBitRate": ["192000"], "MaxAudioChannels": ["2"],
+                             "EnableAutoStreamCopy": ["false"]}
+            payload = b"fixture-audio-data"
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if path.path == "/jellyfin/Audio/audio-1/Lyrics":
+            return self.reply(200, {"Lyrics": [{"Text": "Along the river", "Start": 20_000_000}]})
+        if path.path == "/jellyfin/Audio/no-lyrics/Lyrics":
+            return self.reply(404)
+
         assert query["UserId"] == ["viewer-id"]
+        prefix = "/jellyfin/Items/movie-"
+        number = path.path.removeprefix(prefix)
+        if path.path.startswith(prefix) and len(number) == 2 and number.isdecimal() and 1 <= int(number) <= 31:
+            item_id = f"movie-{number}"
+            versions = [
+                {"Id": "version-4k", "Name": "4K", "Container": "mkv", "Size": 12_345_678_901, "MediaStreams": [
+                    {"Type": "Video", "Index": 1, "Codec": "hevc"},
+                    {"Type": "Audio", "Index": 0, "Language": "eng", "Codec": "dts", "DisplayTitle": "English 5.1"},
+                    {"Type": "Audio", "Index": 2, "Language": "spa", "Codec": "aac", "Title": "Latin American Spanish"},
+                    {"Type": "Subtitle", "Index": 3, "Language": "spa", "Codec": "subrip"},
+                ]},
+                {"Id": "version-hd", "Name": "1080p", "Container": "mp4", "Size": 1_234_567_890, "MediaStreams": [
+                    {"Type": "Video", "Index": 0, "Codec": "h264"},
+                    {"Type": "Audio", "Index": 1, "Language": "eng", "Codec": "aac"},
+                ]},
+            ]
+            return self.reply(200, item(item_id, f"Movie {number}", "Movie", Overview="A more complete synopsis.",
+                                        People=[{"Type": "Actor", "Name": "Greta James", "Role": "Pilot"},
+                                                {"Type": "GuestStar", "Name": "Gita Singh"},
+                                                {"Type": "Director", "Name": "Ignored Director"}],
+                                        MediaSources=versions))
+        if path.path == "/jellyfin/Items/episode-1":
+            return self.reply(200, item("episode-1", "The First Episode", "Episode", Container="mkv", MediaStreams=[
+                {"Type": "Video", "Index": 0, "Codec": "h264"},
+                {"Type": "Audio", "Index": -1, "Codec": "aac"},
+            ]))
         if path.path == "/jellyfin/UserViews":
             entries = [
                 item("movies", "Movies", "CollectionFolder", CollectionType="movies"),
@@ -140,7 +192,7 @@ class Jellyfin(BaseHTTPRequestHandler):
             "shows": [item("show-1", "Example Show", "Series")],
             "show-1": [item("season-1", "Season 1", "Season")],
             "season-1": [item("episode-1", "The First Episode", "Episode")],
-            "music": [],
+            "music": [item("audio-1", "River", "Audio", AlbumId="album-1", AlbumPrimaryImageTag="mock-cover")],
         }
         entries = children[query["ParentId"][0]]
         start = int(query["StartIndex"][0])
@@ -197,7 +249,8 @@ def main():
             binary = work / "jellyfin_test"
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23", "-Wall", "-Wextra", "-Werror",
                             "-D__SWITCH__", "-Isource", "-Ivendor/aurore/library/include/aurore/extern",
-                            "tests/jellyfin_test.cpp", "source/jellyfin.cpp", "-o", str(binary), *flags],
+                            "tests/jellyfin_test.cpp", "source/jellyfin.cpp", "source/download.cpp",
+                            "-o", str(binary), *flags],
                            check=True, cwd=ROOT)
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin) as secure,              ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin) as plain:

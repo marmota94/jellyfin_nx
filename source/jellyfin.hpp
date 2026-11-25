@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,6 +46,29 @@ struct Page {
     int total = 0;
 };
 
+struct MediaTrack {
+    int index = -1;
+    std::string title;
+    std::string language;
+    std::string codec;
+};
+
+struct MediaVersion {
+    std::string id;
+    std::string name;
+    std::string container;
+    std::string videoCodec;
+    std::uint64_t size = 0;
+    std::vector<MediaTrack> audio;
+    std::vector<MediaTrack> subtitles;
+};
+
+struct MediaDetails {
+    std::string overview;
+    std::vector<std::string> cast;
+    std::vector<MediaVersion> versions;
+};
+
 struct Shelf {
     std::vector<Item> items;
     bool unavailable = false;
@@ -70,7 +95,11 @@ Page libraries(const Session& session);
 HomeFeed homeFeed(const Session& session);
 Page children(const Session& session, const std::string& parent, int start, int limit,
               const std::string& search = {});
-std::string poster(const Session& session, const std::string& itemId, const std::string& tag);
+MediaDetails mediaDetails(const Session& session, const Item& item);
+std::string audioStream(const Session& session, const Item& item, const std::atomic<bool>& cancelled);
+std::string lyrics(const Session& session, const Item& item, const std::atomic<bool>* cancelled = nullptr);
+std::string poster(const Session& session, const std::string& itemId, const std::string& tag,
+                   const std::atomic<bool>* cancelled = nullptr);
 void signOut(const Session& session);
 
 } // namespace jellyfin
