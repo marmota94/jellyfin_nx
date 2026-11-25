@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -17,6 +18,11 @@ struct Session {
     std::string deviceId;
     std::string userId;
     std::string token;
+};
+
+struct SavedLogin {
+    Session session;
+    std::string username;
 };
 
 struct Item {
@@ -39,6 +45,9 @@ std::string serverUrl(std::string address);
 void checkServer(const std::string& server);
 Session signIn(const std::string& server, const std::string& deviceId,
                const std::string& username, const std::string& password);
+std::optional<SavedLogin> loadLogin();
+void saveLogin(const Session& session, const std::string& username);
+void forgetLogin();
 Page libraries(const Session& session);
 Page children(const Session& session, const std::string& parent, int start, int limit,
               const std::string& search = {});

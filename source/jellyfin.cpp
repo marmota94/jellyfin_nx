@@ -5,14 +5,24 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <filesystem>
 #include <memory>
 #include <string_view>
+#include <unistd.h>
 
 namespace jellyfin {
 namespace {
 
 using Json = nlohmann::json;
 constexpr size_t MaxResponse = 4 * 1024 * 1024;
+constexpr char LoginDirectory[] = "sdmc:/switch/jellyfin_nx";
+constexpr char LoginPath[] = "sdmc:/switch/jellyfin_nx/session.json";
+constexpr char TempLoginPath[] = "sdmc:/switch/jellyfin_nx/session.json.tmp";
+constexpr size_t MaxSavedLogin = 4096;
 
 struct Response {
     std::string body;
@@ -216,6 +226,82 @@ Session signIn(const std::string& server, const std::string& deviceId,
     if (!safeId(session.userId) || !safeId(session.token))
         throw Error("Jellyfin returned an invalid sign-in response.");
     return session;
+}
+
+std::optional<SavedLogin> loadLogin()
+{
+    FILE* file = std::fopen(LoginPath, "rb");
+    if (!file && errno == ENOENT)
+        return std::nullopt;
+    if (!file)
+        throw Error("Could not read the saved login from the SD card.");
+
+    std::array<char, MaxSavedLogin + 1> data;
+    const size_t size = std::fread(data.data(), 1, data.size(), file);
+    const bool readFailed = std::ferror(file);
+    std::fclose(file);
+    if (readFailed)
+        throw Error("Could not read the saved login from the SD card.");
+    const auto json = size <= MaxSavedLogin ? Json::parse(data.data(), data.data() + size, nullptr, false) : Json();
+    if (!json.is_object())
+        throw Error("The saved login is invalid. Sign in again.");
+
+    SavedLogin login{
+        {getText(json, "server"), getText(json, "deviceId"), getText(json, "userId"), getText(json, "token")},
+        getText(json, "username")
+    };
+    try {
+        login.session.server = serverUrl(std::move(login.session.server));
+    } catch (const Error&) {
+        throw Error("The saved login is invalid. Sign in again.");
+    }
+    if (!login.session.server.starts_with("https://") || !safeId(login.session.deviceId) ||
+        !safeId(login.session.userId) || !safeId(login.session.token) ||
+        login.username.empty() || login.username.size() > 512)
+        throw Error("The saved login is invalid. Sign in again.");
+    return login;
+}
+
+void saveLogin(const Session& session, const std::string& username)
+{
+    const auto data = Json{{"server", session.server}, {"deviceId", session.deviceId},
+                           {"userId", session.userId}, {"token", session.token}, {"username", username}}.dump();
+    if (data.size() > MaxSavedLogin)
+        throw Error("The login is too large to save.");
+
+    std::error_code error;
+    std::filesystem::create_directories(LoginDirectory, error);
+    if (error || (::unlink(TempLoginPath) != 0 && errno != ENOENT))
+        throw Error("Could not prepare the saved login on the SD card.");
+    const int fd = ::open(TempLoginPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0)
+        throw Error("Could not write the saved login to the SD card.");
+
+    size_t sent = 0;
+    while (sent < data.size()) {
+        const auto written = ::write(fd, data.data() + sent, data.size() - sent);
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written <= 0)
+            break;
+        sent += static_cast<size_t>(written);
+    }
+    const bool written = sent == data.size() && ::fsync(fd) == 0;
+    const bool closed = ::close(fd) == 0;
+    // libnx cannot rename over an existing file. An existing login is no longer usable here.
+    if (!written || !closed || (::unlink(LoginPath) != 0 && errno != ENOENT) ||
+        std::rename(TempLoginPath, LoginPath) != 0) {
+        ::unlink(TempLoginPath);
+        throw Error("Could not save the login to the SD card.");
+    }
+}
+
+void forgetLogin()
+{
+    const bool removed = ::unlink(LoginPath) == 0 || errno == ENOENT;
+    const bool removedTemp = ::unlink(TempLoginPath) == 0 || errno == ENOENT;
+    if (!removed || !removedTemp)
+        throw Error("Could not remove the saved login from the SD card.");
 }
 
 Page libraries(const Session& session)

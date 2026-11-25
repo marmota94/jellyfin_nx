@@ -3,6 +3,8 @@
 
 #include <curl/curl.h>
 #include <cassert>
+#include <filesystem>
+#include <fstream>
 
 int main(int argc, char** argv)
 {
@@ -11,6 +13,8 @@ int main(int argc, char** argv)
     const std::string https = argv[1];
     const std::string http = argv[2];
     const std::string badHostname = argv[3];
+    const std::filesystem::path loginFile = "sdmc:/switch/jellyfin_nx/session.json";
+    assert(!jellyfin::loadLogin());
 
     jellyfin::checkServer(https + "/");
     jellyfin::checkServer(http);
@@ -36,7 +40,17 @@ int main(int argc, char** argv)
     expectError(401, [&] { jellyfin::signIn(https, "device", "viewer", "wrong"); });
 
     const auto session = jellyfin::signIn(https, "device", "viewer", "p\"ass");
-    const auto libraries = jellyfin::libraries(session);
+    jellyfin::saveLogin(session, "viewer");
+    assert(std::filesystem::is_regular_file(loginFile));
+    std::ifstream saved(loginFile);
+    const std::string json((std::istreambuf_iterator<char>(saved)), {});
+    assert(json.find("\"Pw\"") == std::string::npos && json.find("password") == std::string::npos);
+    assert(json.find("p\\\"ass") == std::string::npos);
+    saved.close();
+    const auto restored = jellyfin::loadLogin();
+    assert(restored && restored->username == "viewer");
+    assert(restored->session.server == session.server && restored->session.deviceId == session.deviceId);
+    const auto libraries = jellyfin::libraries(restored->session);
     assert(libraries.items.size() == 3);
     assert(libraries.items[0].collection == "movies");
     assert(libraries.items[1].collection == "tvshows");
@@ -63,7 +77,14 @@ int main(int argc, char** argv)
     assert(jellyfin::children(session, "music", 0, 30).items.empty());
     expectError(0, [&] { jellyfin::children(session, "invalid&query", 0, 30); });
 
-    jellyfin::signOut(session);
+    jellyfin::forgetLogin();
+    assert(!jellyfin::loadLogin() && !std::filesystem::exists(loginFile));
+    jellyfin::signOut(restored->session);
     expectError(401, [&] { jellyfin::libraries(session); });
+    std::ofstream(loginFile) << "{\"server\":\"http://example.invalid\"}";
+    expectError(0, [] { jellyfin::loadLogin(); });
+    jellyfin::saveLogin(session, "viewer");
+    assert(jellyfin::loadLogin()->session.token == session.token);
+    jellyfin::forgetLogin();
     curl_global_cleanup();
 }

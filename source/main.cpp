@@ -112,6 +112,19 @@ public:
         if (!networkReady) {
             message = "Could not initialize the network client.";
             loginError = true;
+        } else {
+            try {
+                if (auto login = jellyfin::loadLogin()) {
+                    session = std::move(login->session);
+                    server = session.server;
+                    deviceId = session.deviceId;
+                    username = std::move(login->username);
+                    screen = Screen::Home;
+                    loadLibraries();
+                }
+            } catch (const jellyfin::Error& error) {
+                showLoginError(error.what(), "server");
+            }
         }
         render();
         Application::pushActivity(new Activity(frame));
@@ -138,7 +151,7 @@ private:
     AppletFrame* frame;
     View* preferred = nullptr;
     const bool networkReady;
-    const std::string deviceId = makeDeviceId();
+    std::string deviceId = makeDeviceId();
     Screen screen = Screen::Login;
     Operation operation = Operation::Check;
     std::future<Reply> job;
@@ -151,6 +164,7 @@ private:
     const char* loginFocus = nullptr;
     bool loginError = false;
     std::string message;
+    std::string saveWarning;
     jellyfin::Session session;
     jellyfin::Page libraryPage;
     jellyfin::Page itemPage;
@@ -200,7 +214,12 @@ private:
         }
         if (!reply.error.empty()) {
             if (reply.status == 401 && (operation == Operation::Libraries || operation == Operation::Browse)) {
-                clearSession("Your session expired. Sign in again.");
+                try {
+                    jellyfin::forgetLogin();
+                    clearSession("Your session expired. Sign in again.");
+                } catch (const jellyfin::Error&) {
+                    clearSession("Your session expired. The SD card still has the old login.");
+                }
                 return;
             }
             loadFailed = operation == Operation::Browse || operation == Operation::Libraries;
@@ -221,6 +240,11 @@ private:
                 break;
             case Operation::SignIn:
                 session = std::move(reply.session);
+                try {
+                    jellyfin::saveLogin(session, username);
+                } catch (const jellyfin::Error&) {
+                    saveWarning = "Signed in for this session. The SD card could not save the login.";
+                }
                 screen = Screen::Home;
                 loadLibraries();
                 break;
@@ -240,6 +264,7 @@ private:
         session = {};
         username.clear();
         password.reset();
+        saveWarning.clear();
         loginFocus = nullptr;
         loginError = false;
         folders.clear();
@@ -309,6 +334,22 @@ private:
         run(Operation::Libraries, "Loading libraries…", [connection = session](Reply& reply) {
             reply.page = jellyfin::libraries(connection);
         });
+    }
+
+    void signOut()
+    {
+        try {
+            jellyfin::forgetLogin();
+        } catch (const jellyfin::Error& error) {
+            message = error.what();
+            dirty = true;
+            return;
+        }
+        run(Operation::SignOut, "Signing out…", [connection = session](Reply&) {
+            jellyfin::signOut(connection);
+        });
+        if (!job.valid())
+            clearSession("Signed out on this Switch. Jellyfin could not confirm session revocation.");
     }
 
     void loadItems()
@@ -568,6 +609,8 @@ private:
             dirty = true;
         });
         button(actions, "refresh", loadFailed ? "Retry" : "Refresh", [this] { loadLibraries(); });
+        if (!saveWarning.empty())
+            label(body, saveWarning);
         if (!message.empty())
             label(body, message);
         if (libraryPage.items.empty()) {
@@ -689,11 +732,7 @@ private:
         button(actions, "sign-out", "Sign out", [this] {
             auto* dialog = new Dialog("Sign out of Jellyfin on this Switch?");
             dialog->addButton("Cancel", [] {});
-            dialog->addButton("Sign out", [this] {
-                run(Operation::SignOut, "Signing out…", [connection = session](Reply&) {
-                    jellyfin::signOut(connection);
-                });
-            });
+            dialog->addButton("Sign out", [this] { signOut(); });
             dialog->open();
         });
         if (!message.empty())

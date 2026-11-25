@@ -46,8 +46,11 @@ resources bundled inside it.
    page, check the server connection, or sign out. Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
-Sign-in uses HTTPS. The app keeps the URL, browsing preferences, and access token
-in memory. Signing out asks Jellyfin to revoke the access token.
+Sign-in uses HTTPS. The app saves the server, account name, and Jellyfin session
+token to `/switch/jellyfin_nx/session.json` on the SD card. It restores the
+session when relaunched. The password is never saved. Keep the session file
+private since it grants access to your Jellyfin account. Signing out removes
+the file and asks Jellyfin to revoke the token.
 HTTPS verifies the certificate and hostname. The NRO includes the
 [Let's Encrypt ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/)
 for Switch firmware whose trust store lacks them.
@@ -56,7 +59,8 @@ for Switch firmware whose trust store lacks them.
 
 Run `python3 tests/test_jellyfin.py` with a C++23 compiler, OpenSSL, pkg-config,
 and libcurl development headers. It starts a local mock server over HTTPS and
-checks sign-in, library browsing, search, posters, pagination, and sign-out.
+checks sign-in, saved sessions, library browsing, search, posters, pagination,
+and sign-out.
 
 Jellyfin NX is licensed under GPL-3.0-or-later because it uses Aurore's Cadran
 UI. Aurore and its bundled assets retain their respective licenses in the
