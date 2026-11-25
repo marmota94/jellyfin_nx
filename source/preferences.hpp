@@ -13,6 +13,7 @@ struct Preferences {
 
     bool posterColors = false;
     bool groupLibraries = false;
+    bool sidebarCollapsed = false;
     int theme = 0;
     int pageSize = 30;
     std::string audio;
@@ -43,6 +44,7 @@ struct Preferences {
         };
         read("posterColors", prefs.posterColors);
         read("groupLibraries", prefs.groupLibraries);
+        read("sidebarCollapsed", prefs.sidebarCollapsed);
         read("theme", prefs.theme);
         read("pageSize", prefs.pageSize);
         read("audio", prefs.audio);
@@ -70,7 +72,8 @@ struct Preferences {
             return false;
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
         file << nlohmann::json{{"posterColors", posterColors}, {"groupLibraries", groupLibraries},
-            {"theme", theme}, {"pageSize", pageSize}, {"audio", audio}, {"subtitles", subtitles},
+            {"sidebarCollapsed", sidebarCollapsed}, {"theme", theme}, {"pageSize", pageSize},
+            {"audio", audio}, {"subtitles", subtitles},
             {"language", language}}.dump();
         file.close();
         if (file) {

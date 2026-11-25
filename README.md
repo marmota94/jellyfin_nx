@@ -40,6 +40,8 @@ resources bundled inside it.
    password with the masked keyboard, then select **Sign in**. Leave the
    password blank if your Jellyfin account has no password.
 3. Home shows your Jellyfin profile, server, and libraries in the sidebar.
+   Press **Y** or select the sidebar arrow to switch between the full sidebar
+   and a compact icon rail. The app remembers your choice.
    Explore Continue Watching, Recent Movies, Recent Series, and Favorites as
    poster shelves. Select a title to open its details or browse its seasons.
 4. Open a library to browse its posters. Use **Search** to find titles inside
@@ -53,11 +55,11 @@ resources bundled inside it.
    cancel it from the progress bar. A track's **Play** button opens the music
    player with cover art, a waveform, and synced lyrics when Jellyfin provides
    them from an LRC file. The player buffers up to 24 MiB of MP3 audio per track.
-7. Open **Settings** at the bottom of the sidebar to set the app language to
-   English, Spanish, or the system language. You can also switch among Black, White,
-   AMOLED, and Cinema Red, enable poster-colored backgrounds, group libraries
-   by type, change page size, check the connection, or sign out. Display
-   preferences persist on the SD card. **About** shows app and server versions.
+7. Open **Settings** from the sidebar. **Appearance** has the app language,
+   theme, and poster-colored backgrounds. **Libraries** has page size and
+   grouping. **Account** shows the signed-in user and server, with connection
+   testing and sign-out. Preferences persist on the SD card. **About** shows
+   app and server versions.
    Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.

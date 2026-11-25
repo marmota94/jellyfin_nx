@@ -121,6 +121,7 @@ constexpr std::array languageCodes{"auto", "en-US", "es-419"};
 
 enum class Screen { Login, Home, Browse, Details, Music, Settings, About };
 enum class Operation { Check, SignIn, Libraries, Browse, Details, SignOut };
+enum class SettingsPage { Appearance, Libraries, Account };
 
 struct Reply {
     jellyfin::Session session;
@@ -167,6 +168,10 @@ public:
             turnPage(1);
             return true;
         }, true);
+        frame->registerAction(sidebarAction(), BUTTON_Y, [this](View*) {
+            toggleSidebar();
+            return true;
+        });
         if (!networkReady) {
             message = "app/network_unavailable"_i18n;
             loginError = true;
@@ -248,6 +253,7 @@ private:
     bool loadFailed = false;
     Preferences preferences = Preferences::load();
     std::optional<NVGcolor> backgroundTint;
+    SettingsPage settingsPage = SettingsPage::Appearance;
     std::string settingsFocus;
     std::string detailsFocus;
     std::string server;
@@ -264,6 +270,7 @@ private:
     std::string homeToken;
     std::string dashboardNotice;
     std::string homeFocus;
+    Label* railCaption = nullptr;
     std::string selectedHomeTile;
     jellyfin::Page itemPage;
     jellyfin::Item selected;
@@ -317,6 +324,21 @@ private:
             else if (screen == Screen::Settings)
                 settingsFocus = focus->getId();
         }
+    }
+
+    std::string sidebarAction() const
+    {
+        return preferences.sidebarCollapsed ? "app/expand_sidebar"_i18n : "app/collapse_sidebar"_i18n;
+    }
+
+    void toggleSidebar()
+    {
+        if (screen != Screen::Home || job.valid())
+            return;
+        preserveFocus();
+        preferences.sidebarCollapsed = !preferences.sidebarCollapsed;
+        savePreferences();
+        dirty = true;
     }
 
     void updateBackdrop()
@@ -422,6 +444,8 @@ private:
 
     void complete(Reply reply)
     {
+        if (screen == Screen::Settings && operation == Operation::Check)
+            preserveFocus();
         dirty = true;
         message.clear();
         if (operation == Operation::SignOut) {
@@ -486,6 +510,8 @@ private:
         if (downloadJob.valid())
             downloadProgress->cancelled = true;
         session = {};
+        settingsPage = SettingsPage::Appearance;
+        settingsFocus.clear();
         downloadNotice.clear();
         username.clear();
         password.reset();
@@ -911,22 +937,53 @@ private:
         }
     }
 
-    void homeScreen()
+    View* dashboardRailItem(Box* parent, const std::string& id, const std::string& title,
+                            const char* icon, std::function<void()> action)
     {
-        auto* layout = row(body);
-        layout->setGrow(1);
-        layout->setAlignItems(AlignItems::STRETCH);
-        layout->setGap(24);
+        if (!preferences.sidebarCollapsed) {
+            auto* view = cell(parent, id, title, "", std::move(action));
+            cadran::List::row(view, icon);
+            view->setHeight(38);
+            view->title->setFontSize(16);
+            return view;
+        }
 
-        auto* rail = cadran::kit::card(false, false);
-        rail->setWidth(262);
-        rail->setShrink(0);
-        rail->setPadding(14, 12, 12, 12);
-        rail->setGap(9);
-        layout->addView(rail);
+        auto* view = new Box(Axis::ROW);
+        view->setId(id);
+        view->setHeight(42);
+        view->setShrink(0);
+        view->setAlignItems(AlignItems::CENTER);
+        view->setJustifyContent(JustifyContent::CENTER);
+        view->setHighlightCornerRadius(10);
+        view->setFocusable(true);
+        view->setAccessibilityRole(AccessibilityRole::BUTTON);
+        view->setAccessibilityLabel(title);
+        view->addView(cadran::kit::icon(icon, 22));
+        view->addGestureRecognizer(new TapGestureRecognizer(view));
+        view->registerClickAction([this, action = std::move(action)](View*) {
+            if (!job.valid())
+                action();
+            return true;
+        });
+        view->setActionsAvailable(!job.valid());
+        view->getFocusEvent()->subscribe([this, title](View*) {
+            if (railCaption)
+                railCaption->setText(title);
+        });
+        view->getFocusLostEvent()->subscribe([this](View*) {
+            if (railCaption)
+                railCaption->setText("");
+        });
+        parent->addView(view);
+        return view;
+    }
 
+    void dashboardProfile(Box* rail)
+    {
         auto* profile = row(rail);
         profile->setGap(10);
+        if (preferences.sidebarCollapsed)
+            profile->setJustifyContent(JustifyContent::CENTER);
         profile->setAlignItems(AlignItems::CENTER);
         auto* avatar = new Image();
         avatar->setId("profile-avatar");
@@ -948,6 +1005,9 @@ private:
             profile->addView(fallback);
         }
 
+        if (preferences.sidebarCollapsed)
+            return;
+
         auto* identity = new Box(Axis::COLUMN);
         identity->setGrow(1);
         identity->setShrink(1);
@@ -963,23 +1023,45 @@ private:
         serverName->setSingleLine(true);
         if (dashboard && !dashboard->serverVersion.empty())
             identity->addView(cadran::kit::label("Jellyfin " + dashboard->serverVersion, 14, "cadran/text2"));
+    }
 
-        auto* title = cadran::kit::label("app/libraries"_i18n, 15, "cadran/text2");
-        cadran::kit::set_kicker(title, "app/libraries"_i18n);
-        rail->addView(title);
+    void homeScreen()
+    {
+        auto* layout = row(body);
+        layout->setGrow(1);
+        layout->setAlignItems(AlignItems::STRETCH);
+        layout->setGap(24);
+
+        auto* rail = cadran::kit::card(false, false);
+        const bool compact = preferences.sidebarCollapsed;
+        rail->setId("dashboard-sidebar");
+        rail->setAccessibilityLabel("app/dashboard_sidebar"_i18n);
+        rail->setWidth(compact ? 74 : 262);
+        rail->setShrink(0);
+        rail->setPadding(10, compact ? 8 : 12, 12, compact ? 8 : 12);
+        rail->setGap(compact ? 5 : 8);
+        layout->addView(rail);
+
+        dashboardRailItem(rail, "toggle-sidebar", sidebarAction(),
+                          preferences.sidebarCollapsed ? "chevron-right" : "chevron-left",
+                          [this] { toggleSidebar(); });
+        dashboardProfile(rail);
+
+        if (!compact) {
+            auto* title = cadran::kit::label("app/libraries"_i18n, 15, "cadran/text2");
+            cadran::kit::set_kicker(title, "app/libraries"_i18n);
+            rail->addView(title);
+        }
         auto* libraries = scroll(rail, ScrollingBehavior::NATURAL);
         libraries->getParent()->setAccessibilityLabel("app/libraries"_i18n);
         libraries->getParent()->setFocusable(!libraryPage.items.empty());
-        libraries->setPadding(4, 8, 4, 4);
+        libraries->setPadding(4, compact ? 2 : 8, 4, compact ? 2 : 4);
         libraries->setGap(0);
         const auto addLibrary = [this, libraries](const jellyfin::Item& item) {
-            auto* tile = cell(libraries, "library-" + item.id, item.name, "", [this, item] {
+            auto* tile = dashboardRailItem(libraries, "library-" + item.id, item.name, libraryIcon(item), [this, item] {
                 selectedHomeTile.clear();
                 openFolder(item);
             });
-            cadran::List::row(tile, libraryIcon(item));
-            tile->setHeight(38);
-            tile->title->setFontSize(16);
             if (!preferred || item.id == restoreItem)
                 preferred = tile;
         };
@@ -990,7 +1072,8 @@ private:
                 groups[kind == "app/library"_i18n ? "app/other_libraries"_i18n : kind].push_back(&item);
             }
             for (const auto& [name, items] : groups) {
-                libraries->addView(cadran::kit::label(name, 14, "cadran/text2"));
+                if (!compact)
+                    libraries->addView(cadran::kit::label(name, 14, "cadran/text2"));
                 for (const auto* item : items)
                     addLibrary(*item);
             }
@@ -1000,21 +1083,18 @@ private:
         }
         restoreItem.clear();
 
-        auto* settings = cell(rail, "settings", "app/settings"_i18n, "", [this] {
+        dashboardRailItem(rail, "settings", "app/settings"_i18n, "settings", [this] {
             message.clear();
             screen = Screen::Settings;
             dirty = true;
         });
-        cadran::List::row(settings, "settings");
-        settings->setHeight(38);
-        auto* about = cell(rail, "about", "app/about"_i18n, "", [this] {
+        dashboardRailItem(rail, "about", "app/about"_i18n, "info", [this] {
             message.clear();
             screen = Screen::About;
             dirty = true;
         });
-        cadran::List::row(about, "info");
-        about->setHeight(38);
-        rail->addView(cadran::kit::label(std::string("Jellyfin NX  v") + AppVersion, 14, "cadran/text2"));
+        if (!compact)
+            rail->addView(cadran::kit::label(std::string("Jellyfin NX  v") + AppVersion, 14, "cadran/text2"));
 
         auto* dashboardPane = new Box(Axis::COLUMN);
         dashboardPane->setGrow(1);
@@ -1025,6 +1105,14 @@ private:
         heading->setJustifyContent(JustifyContent::SPACE_BETWEEN);
         heading->setAlignItems(AlignItems::CENTER);
         heading->addView(cadran::kit::display("app/home"_i18n, 32));
+        if (compact) {
+            railCaption = cadran::kit::label("", 17, "cadran/text2");
+            railCaption->setId("sidebar-caption");
+            railCaption->setGrow(1);
+            railCaption->setShrink(1);
+            railCaption->setSingleLine(true);
+            heading->addView(railCaption);
+        }
         button(heading, "refresh", loadFailed ? "app/retry"_i18n : "app/refresh"_i18n, [this] { loadLibraries(); });
 
         if (!saveWarning.empty())
@@ -1372,70 +1460,139 @@ private:
         }
     }
 
+    void settingsToggle(Box* card, const std::string& id, const std::string& title, bool& setting)
+    {
+        auto* view = new BooleanCell();
+        view->setId(id);
+        view->init(title, setting, [this, &setting](bool value) {
+            setting = value;
+            const bool hadNotice = !message.empty();
+            savePreferences();
+            if (hadNotice || !message.empty()) {
+                preserveFocus();
+                dirty = true;
+            }
+        });
+        view->addGestureRecognizer(new TapGestureRecognizer(view));
+        cadran::List::row(view);
+        view->setActionsAvailable(!job.valid());
+        card->addView(view);
+    }
+
     void settingsScreen()
     {
-        label(body, "app/settings"_i18n, 34);
-        auto* settings = scroll(body, ScrollingBehavior::NATURAL);
-        auto* card = new cadran::Card();
-        card->setPadding(16);
-        card->setGap(6);
-        settings->addView(card);
-        label(card, getStr("app/signed_in_as", username), 24);
-        label(card, session.server, 18);
-        const auto localeIndex = std::ranges::find(languageCodes, preferences.language) - languageCodes.begin();
-        choice(card, "app-language", "app/app_language"_i18n,
-               {"app/system_language"_i18n, "English", "Español"}, localeIndex, [this](int index) {
-            preferences.language = languageCodes[index];
-            settingsFocus = "app-language";
-            message.clear();
-            applyLanguage();
-            savePreferences();
-            dirty = true;
-        });
-        choice(card, "theme", "app/theme"_i18n, {"app/theme_black"_i18n, "app/theme_white"_i18n,
-                "app/theme_amoled"_i18n, "app/theme_cinema"_i18n}, preferences.theme, [this](int index) {
-            preferences.theme = index;
-            settingsFocus = "theme";
-            applyTheme();
-            savePreferences();
-            dirty = true;
-        });
-        preferred = cell(card, "page-size", "app/titles_per_page"_i18n, std::to_string(preferences.pageSize), [this] {
-            preferences.pageSize = preferences.pageSize == 30 ? 50 : preferences.pageSize == 50 ? 100 : 30;
-            settingsFocus = "page-size";
-            savePreferences();
-            dirty = true;
-        });
-        const auto toggle = [this, card](const std::string& id, const std::string& title, bool& setting) {
-            auto* view = new BooleanCell();
-            view->setId(id);
-            view->init(title, setting, [this, &setting](bool value) {
-                setting = value;
-                const bool hadNotice = !message.empty();
-                savePreferences();
-                if (hadNotice || !message.empty()) {
-                    preserveFocus();
+        body->addView(cadran::kit::display("app/settings"_i18n, 34));
+        auto* layout = row(body);
+        layout->setGrow(1);
+        layout->setShrink(1);
+        layout->setGap(22);
+        layout->setAlignItems(AlignItems::STRETCH);
+
+        auto* rail = cadran::kit::card(false, false);
+        rail->setId("settings-sidebar");
+        rail->setAccessibilityLabel("app/settings"_i18n);
+        rail->setWidth(240);
+        rail->setShrink(0);
+        rail->setPadding(12);
+        rail->setGap(6);
+        layout->addView(rail);
+        std::string pageTitle;
+        const auto category = [this, rail, &pageTitle](SettingsPage page, const char* id,
+                                                       const std::string& title, const char* icon) {
+            auto* entry = cell(rail, id, title, "", [this, page, id] {
+                if (settingsPage != page) {
+                    settingsPage = page;
+                    settingsFocus = id;
+                    message.clear();
                     dirty = true;
                 }
             });
-            view->addGestureRecognizer(new TapGestureRecognizer(view));
-            cadran::List::row(view);
-            view->setActionsAvailable(!job.valid());
-            card->addView(view);
+            cadran::List::row(entry, icon);
+            entry->setHeight(52);
+            if (settingsPage == page) {
+                entry->setThemeColor("backgroundColor", "cadran/surf2");
+                entry->setCornerRadius(10);
+                entry->title->setThemeColor("textColor", "cadran/teal");
+                pageTitle = title;
+                preferred = entry;
+            }
         };
-        toggle("poster-colors", "app/poster_colors"_i18n, preferences.posterColors);
-        toggle("group-libraries", "app/group_libraries"_i18n, preferences.groupLibraries);
-        auto* actions = row(body);
-        button(actions, "back", "app/back"_i18n, [this] { back(); });
-        button(actions, "check", "app/check_connection"_i18n, [this] { checkConnection(); });
-        button(actions, "sign-out", "app/sign_out"_i18n, [this] {
-            auto* dialog = new Dialog("app/confirm_signout"_i18n);
-            dialog->addButton("app/cancel"_i18n, [] {});
-            dialog->addButton("app/sign_out"_i18n, [this] { signOut(); });
-            dialog->open();
-        });
+        category(SettingsPage::Appearance, "settings-appearance", "app/settings_appearance"_i18n, "palette");
+        category(SettingsPage::Libraries, "settings-libraries", "app/libraries"_i18n, "folder");
+        category(SettingsPage::Account, "settings-account", "app/settings_account"_i18n, "user");
+        auto* spacer = new Box(Axis::COLUMN);
+        spacer->setGrow(1);
+        rail->addView(spacer);
+        button(rail, "back", "app/back"_i18n, [this] { back(); });
+
+        auto* pane = new Box(Axis::COLUMN);
+        pane->setWidth(0);
+        pane->setGrow(1);
+        pane->setGap(12);
+        layout->addView(pane);
+        pane->addView(cadran::kit::display(pageTitle, 26));
+        auto* settings = scroll(pane, ScrollingBehavior::NATURAL);
+        settings->getParent()->setAccessibilityLabel(pageTitle);
+        settings->setPadding(2, 10, 10, 2);
+        auto* card = cadran::kit::card(false, false);
+        card->setPadding(16);
+        card->setGap(6);
+        settings->addView(card);
+
+        switch (settingsPage) {
+            case SettingsPage::Appearance: {
+                const auto localeIndex = std::ranges::find(languageCodes, preferences.language) - languageCodes.begin();
+                choice(card, "app-language", "app/app_language"_i18n,
+                       {"app/system_language"_i18n, "English", "Español"}, localeIndex, [this](int index) {
+                    preferences.language = languageCodes[index];
+                    settingsFocus = "app-language";
+                    message.clear();
+                    applyLanguage();
+                    savePreferences();
+                    dirty = true;
+                });
+                choice(card, "theme", "app/theme"_i18n, {"app/theme_black"_i18n, "app/theme_white"_i18n,
+                        "app/theme_amoled"_i18n, "app/theme_cinema"_i18n}, preferences.theme, [this](int index) {
+                    preferences.theme = index;
+                    settingsFocus = "theme";
+                    applyTheme();
+                    savePreferences();
+                    dirty = true;
+                });
+                settingsToggle(card, "poster-colors", "app/poster_colors"_i18n, preferences.posterColors);
+                break;
+            }
+            case SettingsPage::Libraries: {
+                auto* pageSize = cell(card, "page-size", "app/titles_per_page"_i18n, std::to_string(preferences.pageSize), [this] {
+                    preferences.pageSize = preferences.pageSize == 30 ? 50 : preferences.pageSize == 50 ? 100 : 30;
+                    settingsFocus = "page-size";
+                    savePreferences();
+                    dirty = true;
+                });
+                cadran::List::row(pageSize, "list");
+                settingsToggle(card, "group-libraries", "app/group_libraries"_i18n, preferences.groupLibraries);
+                break;
+            }
+            case SettingsPage::Account: {
+                card->addView(cadran::kit::display(getStr("app/signed_in_as", username), 24));
+                card->addView(cadran::kit::label(session.server, 18, "cadran/text2"));
+                auto* actions = row(card);
+                actions->setMarginTop(10);
+                button(actions, "check", "app/check_connection"_i18n, [this] {
+                    settingsFocus = "check";
+                    checkConnection();
+                });
+                button(actions, "sign-out", "app/sign_out"_i18n, [this] {
+                    auto* dialog = new Dialog("app/confirm_signout"_i18n);
+                    dialog->addButton("app/cancel"_i18n, [] {});
+                    dialog->addButton("app/sign_out"_i18n, [this] { signOut(); });
+                    dialog->open();
+                });
+                break;
+            }
+        }
         if (!message.empty())
-            label(body, message);
+            label(settings, message);
         const auto focus = std::exchange(settingsFocus, {});
         if (!focus.empty())
             if (auto* restored = body->getView(focus))
@@ -1462,6 +1619,7 @@ private:
         preferred = nullptr;
         music = nullptr;
         downloadLabel = nullptr;
+        railCaption = nullptr;
         posters.resetViews();
         body->clearViews();
         if (screen == Screen::Home)
@@ -1502,6 +1660,9 @@ private:
         frame->updateActionHint(BUTTON_LB, "app/previous_page"_i18n);
         frame->updateActionHint(BUTTON_RB, "app/next_page"_i18n);
         frame->updateActionHint(BUTTON_START, "hints/exit"_i18n);
+        frame->updateActionHint(BUTTON_Y, sidebarAction());
+        frame->setActionHidden(BUTTON_Y, screen != Screen::Home);
+        frame->setActionAvailable(BUTTON_Y, screen == Screen::Home && !job.valid());
         frame->setActionAvailable(BUTTON_B, !job.valid() && screen != Screen::Login && screen != Screen::Home);
         frame->setActionAvailable(BUTTON_LB, canTurnPage(-1));
         frame->setActionAvailable(BUTTON_RB, canTurnPage(1));
