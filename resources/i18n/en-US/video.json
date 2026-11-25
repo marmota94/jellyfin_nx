@@ -1,0 +1,11 @@
+{
+  "opening": "Opening video…",
+  "playing": "Playing",
+  "paused": "Paused",
+  "pause": "Pause",
+  "finished": "Playback finished.",
+  "error": "This video could not be played.",
+  "replay": "Replay",
+  "play": "Play",
+  "time": "{0} · {1}"
+}

@@ -1,5 +1,6 @@
 {
   "Choose a completed download to delete.": "Choose a completed download to delete.",
+  "Choose a playable Jellyfin video.": "Choose a playable Jellyfin video.",
   "Choose a valid music track.": "Choose a valid music track.",
   "Choose an individual media file to download.": "Choose an individual media file to download.",
   "Could not create the downloads folder on the SD card.": "Could not create the downloads folder on the SD card.",
@@ -47,6 +48,7 @@
   "This address did not respond as a Jellyfin server.": "This address did not respond as a Jellyfin server.",
   "This media file is already downloaded.": "This media file is already downloaded.",
   "Use a valid GitHub access token.": "Use a valid GitHub access token.",
+  "Video playback requires HTTPS.": "Video playback requires HTTPS.",
   "formatted": {
     "connection": "Connection failed: {}",
     "download": "Download failed: {}",

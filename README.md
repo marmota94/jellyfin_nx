@@ -14,7 +14,7 @@ From the repository root, initialize the pinned Aurore submodule.
 git submodule update --init
 ```
 
-With CMake and devkitPro's `switch-dev`, `switch-curl`, `switch-zlib` and `switch-sdl2_mixer`
+With CMake and devkitPro's `switch-dev`, `switch-curl`, `switch-zlib`, `switch-sdl2_mixer` and `switch-libmpv`
 installed, build the app and check its NRO and asset headers.
 
 ```sh
@@ -48,6 +48,9 @@ resources bundled inside it.
    page navigation. A show opens with season posters and cast. Open a season to
    see a list of episode thumbnails and watch status. **B** goes up a level.
 5. Movie and episode details show available ratings, cast, and file specs.
+   Select **Play** for a Jellyfin H.264/AAC stream capped at 720p. The player
+   can pause, resume, and replay. The audio and subtitle preferences apply
+   when Jellyfin has a matching track.
    Use the watch and favorite actions to update Jellyfin. When Jellyfin provides
    a remote trailer, **Trailer** shows a QR code to open it on a phone.
 6. Select **Download** for the original video or a Jellyfin transcode capped at
@@ -59,7 +62,7 @@ resources bundled inside it.
 7. Open **Settings** to choose a Classic or Cinematic dashboard, show or hide
    sections, adjust shelf sizes, change the title bar, theme, and background, or enable
    the poster screensaver. **Subtitles** saves size and opacity preferences
-   and previews them. Video playback support is pending.
+   and previews them. The compatibility stream uses Jellyfin's subtitle rendering.
    Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.

@@ -29,7 +29,7 @@ def catalog_signature(entries):
 
 def check_catalogs():
     base = ROOT / "resources" / "i18n"
-    for name in ("app.json", "music.json", "app_errors.json"):
+    for name in ("app.json", "music.json", "video.json", "app_errors.json"):
         english = json.loads((base / "en-US" / name).read_text(encoding="utf-8"))
         spanish = json.loads((base / "es-419" / name).read_text(encoding="utf-8"))
         assert catalog_signature(english) == catalog_signature(spanish), f"Catalog keys or placeholders differ in {name}"

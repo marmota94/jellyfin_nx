@@ -101,6 +101,11 @@ struct MediaDetails {
     bool favorite = false;
 };
 
+struct VideoSource {
+    std::string url;
+    std::string authorization;
+};
+
 struct Shelf {
     std::vector<Item> items;
     bool unavailable = false;
@@ -132,7 +137,10 @@ Page children(const Session& session, const std::string& parent, int start, int 
               const std::string& search = {}, Sort sort = Sort::Default);
 Page searchAll(const Session& session, int start, int limit, const std::string& search,
                Sort sort = Sort::Default);
-MediaDetails mediaDetails(const Session& session, const Item& item);
+MediaDetails mediaDetails(const Session& session, const Item& item,
+                          const std::atomic<bool>* cancelled = nullptr);
+VideoSource videoSource(const Session& session, const Item& item, const MediaVersion* version,
+                        const std::string& audio, const std::string& subtitles);
 void setPlayed(const Session& session, const Item& item, bool played);
 void setFavorite(const Session& session, const Item& item, bool favorite);
 std::optional<Item> themeSong(const Session& session, const Item& item);

@@ -27,6 +27,7 @@
 #include "jellyfin.hpp"
 #include "localized_error.hpp"
 #include "music_player.hpp"
+#include "video_player.hpp"
 #include "poster_gallery.hpp"
 #include "preferences.hpp"
 #include "download.hpp"
@@ -121,7 +122,7 @@ bool isVideo(const jellyfin::Item& item)
 
 constexpr std::array languageCodes{"auto", "en-US", "es-419"};
 
-enum class Screen { Login, Home, Browse, Details, Music, Settings, About, Saver };
+enum class Screen { Login, Home, Browse, Details, Video, Music, Settings, About, Saver };
 enum class Operation { Check, SignIn, Libraries, Browse, Details, ItemAction, ThemeSong, RemoveDownloads, CheckUpdate, StageUpdate, SignOut };
 enum class SettingsPage { Appearance, Dashboard, Libraries, Downloads, Subtitles, Account, Updates };
 
@@ -239,6 +240,8 @@ public:
         updateDownload();
         if (music)
             music->tick();
+        if (video)
+            video->tick();
     }
 
     const std::optional<update::Release>& stagedUpdate() const { return installUpdate; }
@@ -249,8 +252,11 @@ public:
             downloadProgress->cancelled = true;
             downloadJob.wait();
         }
-        if (job.valid())
+        if (job.valid()) {
+            if (detailsCancellation)
+                *detailsCancellation = true;
             job.wait();
+        }
         if (homeJob.valid())
             homeJob.wait();
         if (autoUpdateJob.valid())
@@ -308,6 +314,9 @@ private:
     jellyfin::Page itemPage;
     jellyfin::Item selected;
     std::optional<jellyfin::MediaDetails> media;
+    std::shared_ptr<std::atomic<bool>> detailsCancellation;
+    std::optional<jellyfin::VideoSource> videoStream;
+    VideoPlayer* video = nullptr;
     size_t mediaVersion = 0;
     bool showMediaDetails = false;
     std::future<std::string> downloadJob;
@@ -385,7 +394,7 @@ private:
         auto tint = preferences.posterColors && (screen == Screen::Home || screen == Screen::Browse)
             ? posters.focusColor(Application::getCurrentFocus()) : std::nullopt;
         if (!tint) {
-            const int style = screen == Screen::Saver ? 0 : preferences.backgroundStyle;
+            const int style = (screen == Screen::Saver || screen == Screen::Video) ? 0 : preferences.backgroundStyle;
             const bool animate = style == 2 && !Application::getReduceMotion();
             if (backgroundTint || appliedBackgroundStyle != style || animate) {
                 if (style == 0) {
@@ -449,7 +458,7 @@ private:
                     downloadNotice = "app/download_failed"_i18n;
             }
             downloadProgress.reset();
-            if (screen != Screen::Music) {
+            if (screen != Screen::Music && screen != Screen::Video) {
                 preserveFocus();
                 dirty = true;
             }
@@ -498,6 +507,15 @@ private:
 
     void complete(Reply reply)
     {
+        if (operation == Operation::Details) {
+            detailsCancellation.reset();
+            if (screen != Screen::Details) {
+                preserveFocus();
+                dirty = true;
+                return;
+            }
+            preserveFocus();
+        }
         if (screen == Screen::Settings && operation == Operation::Check)
             preserveFocus();
         dirty = true;
@@ -629,6 +647,7 @@ private:
         itemPage = {};
         selected = {};
         media.reset();
+        videoStream.reset();
         restoreItem.clear();
         posters.forgetSession();
         loadFailed = false;
@@ -844,18 +863,44 @@ private:
 
     void loadDetails()
     {
-        run(Operation::Details, "app/loading_details"_i18n, [connection = session, item = selected](Reply& reply) {
-            reply.details = jellyfin::mediaDetails(connection, item);
-        });
+        if (job.valid())
+            return;
+        detailsCancellation = std::make_shared<std::atomic<bool>>(false);
+        run(Operation::Details, "app/loading_details"_i18n,
+            [connection = session, item = selected, cancel = detailsCancellation](Reply& reply) {
+                reply.details = jellyfin::mediaDetails(connection, item, cancel.get());
+            });
+    }
+
+    void playVideo()
+    {
+        try {
+            const auto* version = media && !media->versions.empty() ? &media->versions[mediaVersion] : nullptr;
+            videoStream = jellyfin::videoSource(session, selected, version, preferences.audio, preferences.subtitles);
+            screen = Screen::Video;
+            dirty = true;
+        } catch (const jellyfin::Error& error) {
+            message = localizeError(error.what());
+            detailsFocus = "play-video";
+            dirty = true;
+        }
     }
 
     void back()
     {
-        if (job.valid())
-            return;
+        if (job.valid()) {
+            if (screen != Screen::Details || operation != Operation::Details)
+                return;
+            if (detailsCancellation)
+                *detailsCancellation = true;
+        }
         message.clear();
         dirty = true;
-        if (screen == Screen::Music) {
+        if (screen == Screen::Video) {
+            videoStream.reset();
+            screen = Screen::Details;
+            detailsFocus = "play-video";
+        } else if (screen == Screen::Music) {
             if (music)
                 music->stop();
             if (themeTrack) {
@@ -1603,6 +1648,7 @@ private:
                 openTitle(item);
             return true;
         });
+        entry->updateActionHint(BUTTON_A, "app/view_details"_i18n);
         list->addView(entry);
         auto thumbnail = item;
         if (!item.thumbnailTag.empty()) {
@@ -1769,7 +1815,16 @@ private:
         auto* heading = row(hero);
         heading->setGap(24);
         heading->setAlignItems(AlignItems::CENTER);
-        posters.addArtwork(heading, selected, 138, 194, "detail-poster")->setId("detail-art");
+        if (selected.type == "Episode") {
+            auto thumbnail = selected;
+            if (!thumbnail.thumbnailTag.empty()) {
+                thumbnail.posterId = selected.id;
+                thumbnail.posterTag = selected.thumbnailTag;
+            }
+            posters.addArtwork(heading, thumbnail, 240, 135, "episode-detail-thumbnail")->setId("detail-art");
+        } else {
+            posters.addArtwork(heading, selected, 138, 194, "detail-poster")->setId("detail-art");
+        }
 
         auto* info = new Box(Axis::COLUMN);
         info->setWidth(0);
@@ -1813,6 +1868,8 @@ private:
         }
         auto* actions = row(info);
         actions->setMarginTop(8);
+        auto* play = button(actions, "play-video", "app/play"_i18n, [this] { playVideo(); }, true);
+        play->updateActionHint(BUTTON_A, "app/play"_i18n);
         downloadButton(actions);
         if (media && !media->versions.empty()) {
             const auto& version = media->versions[mediaVersion];
@@ -1837,6 +1894,8 @@ private:
         };
         tab("details-overview", "app/overview"_i18n, false);
         tab("details-media", "app/media_tracks"_i18n, true);
+        if (!showMediaDetails)
+            preferred = play;
 
         auto* list = scroll(body, ScrollingBehavior::NATURAL);
         list->setPadding(2, 12, 12, 2);
@@ -2418,22 +2477,26 @@ private:
         dirty = false;
         preferred = nullptr;
         music = nullptr;
+        video = nullptr;
         downloadLabel = nullptr;
         railCaption = nullptr;
-        if (appliedTitleBar != preferences.titleBar) {
+        const int titleBar = screen == Screen::Video ? 0 : preferences.titleBar;
+        if (appliedTitleBar != titleBar) {
             frame->setHeaderStyle(HeaderStyle::REGULAR);
-            if (preferences.titleBar == 1) {
+            if (titleBar == 1) {
                 frame->getHeader()->setHeight(48);
                 static_cast<Label*>(frame->getView("aurore/applet_frame/title_label"))->setFontSize(20);
             }
-            frame->setHeaderVisibility(preferences.titleBar == 0 ? Visibility::GONE : Visibility::VISIBLE);
-            appliedTitleBar = preferences.titleBar;
+            frame->setHeaderVisibility(titleBar == 0 ? Visibility::GONE : Visibility::VISIBLE);
+            appliedTitleBar = titleBar;
         }
         posters.resetViews();
         body->clearViews();
         body->setAlignItems(AlignItems::STRETCH);
         body->setJustifyContent(JustifyContent::FLEX_START);
-        if (screen == Screen::Home)
+        if (screen == Screen::Video)
+            body->setPadding(12, 24, 12, 24);
+        else if (screen == Screen::Home)
             body->setPadding(16, 32, 16, 32);
         else
             body->setPadding(28, 48, 22, 48);
@@ -2442,6 +2505,13 @@ private:
             case Screen::Home: homeScreen(); break;
             case Screen::Browse: browseScreen(); break;
             case Screen::Details: detailsScreen(); break;
+            case Screen::Video:
+                video = new VideoPlayer(videoStream->url, videoStream->authorization, selected.name,
+                                        preferences.audio, preferences.subtitles);
+                video->setGrow(1);
+                body->addView(video);
+                preferred = video->getDefaultFocus();
+                break;
             case Screen::Music:
                 music = new MusicPlayer(session, themeTrack ? *themeTrack : selected);
                 music->setGrow(1);
@@ -2452,7 +2522,7 @@ private:
             case Screen::About: aboutScreen(); break;
             case Screen::Saver: saverScreen(); break;
         }
-        if (!session.token.empty() && screen != Screen::Music && screen != Screen::Saver &&
+        if (!session.token.empty() && screen != Screen::Music && screen != Screen::Video && screen != Screen::Saver &&
             (downloadJob.valid() || !downloadNotice.empty())) {
             auto* status = row(body);
             status->setAlignItems(AlignItems::CENTER);
@@ -2476,7 +2546,8 @@ private:
         frame->updateActionHint(BUTTON_Y, sidebarAction());
         frame->setActionHidden(BUTTON_Y, screen != Screen::Home);
         frame->setActionAvailable(BUTTON_Y, screen == Screen::Home && !job.valid());
-        frame->setActionAvailable(BUTTON_B, !job.valid() && screen != Screen::Login && screen != Screen::Home);
+        frame->setActionAvailable(BUTTON_B, screen != Screen::Login && screen != Screen::Home &&
+                                  (!job.valid() || (screen == Screen::Details && operation == Operation::Details)));
         frame->setActionAvailable(BUTTON_LB, canTurnPage(-1));
         frame->setActionAvailable(BUTTON_RB, canTurnPage(1));
         const auto stack = Application::getActivitiesStack();

@@ -192,6 +192,17 @@ int main(int argc, char** argv)
     assert(episodeDetails.seasonNumber == 1 && episodeDetails.episodeNumber == 3);
     assert(episodeDetails.versions.size() == 1 && episodeDetails.versions[0].videoCodec == "h264");
     assert(episodeDetails.versions[0].audio.size() == 1 && episodeDetails.versions[0].audio[0].index == -1);
+    const auto playback = jellyfin::videoSource(session, episodeWithOverview, &episodeDetails.versions[0], "eng", "spa");
+    assert(playback.url.starts_with(https + "/Videos/episode-1/stream.mp4?"));
+    assert(playback.url.find("MaxWidth=1280&MaxHeight=720") != std::string::npos);
+    assert(playback.url.find("SubtitleMethod=Encode&SubtitleStreamIndex=2") != std::string::npos);
+    assert(playback.url.find("AudioStreamIndex=") == std::string::npos);
+    assert(playback.url.find(session.token) == std::string::npos);
+    assert(playback.authorization.find("Token=\"" + session.token + "\"") != std::string::npos);
+    assert(jellyfin::videoSource(session, episodeWithOverview, nullptr, {}, "off").url.ends_with("SubtitleStreamIndex=-1"));
+    expectError(0, [&] { jellyfin::videoSource(session, invalidItem, nullptr, {}, {}); });
+    std::atomic<bool> cancelDetails{true};
+    expectError(0, [&] { jellyfin::mediaDetails(session, episodeWithOverview, &cancelDetails); });
     auto retryConnection = session;
     retryConnection.deviceId = "detail-retry-fixture";
     expectError(503, [&] { jellyfin::mediaDetails(retryConnection, episodeWithOverview); });

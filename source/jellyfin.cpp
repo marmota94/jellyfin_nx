@@ -44,6 +44,15 @@ bool safeItemId(std::string_view id)
     return safeId(id) && id != "." && id != "..";
 }
 
+std::string authorizationFor(const Session& session)
+{
+    std::string header = "MediaBrowser Client=\"Jellyfin NX\", Device=\"Nintendo Switch\", DeviceId=\"" +
+                         session.deviceId + "\", Version=\"0.1.0\"";
+    if (!session.token.empty())
+        header += ", Token=\"" + session.token + "\"";
+    return header;
+}
+
 int checkCancellation(void* context, curl_off_t, curl_off_t, curl_off_t, curl_off_t) noexcept
 {
     return static_cast<const std::atomic<bool>*>(context)->load(std::memory_order_relaxed);
@@ -88,14 +97,8 @@ std::string transfer(const Session& session, const std::string& target, const st
     };
 
     addHeader(accept);
-    if (!session.deviceId.empty()) {
-        std::string authorization = "Authorization: MediaBrowser Client=\"Jellyfin NX\", "
-                                    "Device=\"Nintendo Switch\", DeviceId=\"" + session.deviceId +
-                                    "\", Version=\"0.1.0\"";
-        if (!session.token.empty())
-            authorization += ", Token=\"" + session.token + "\"";
-        addHeader(authorization);
-    }
+    if (!session.deviceId.empty())
+        addHeader("Authorization: " + authorizationFor(session));
     if (post)
         addHeader("Content-Type: application/json");
 
@@ -146,9 +149,9 @@ std::string transfer(const Session& session, const std::string& target, const st
 }
 
 Json request(const Session& session, const std::string& target, const std::string* post = nullptr,
-             bool expectArray = false)
+             bool expectArray = false, const std::atomic<bool>* cancelled = nullptr)
 {
-    auto document = Json::parse(transfer(session, target, post, "Accept: application/json", MaxResponse),
+    auto document = Json::parse(transfer(session, target, post, "Accept: application/json", MaxResponse, cancelled),
                                 nullptr, false);
     if (expectArray ? !document.is_array() : !document.is_object())
         throw Error("The server did not return valid Jellyfin JSON.");
@@ -648,12 +651,13 @@ Page searchAll(const Session& session, int start, int limit, const std::string& 
     return search.empty() ? Page{} : itemsPage(session, {}, start, limit, search, sort);
 }
 
-MediaDetails mediaDetails(const Session& session, const Item& item)
+MediaDetails mediaDetails(const Session& session, const Item& item, const std::atomic<bool>* cancelled)
 {
     if (!safeItemId(item.id) || !safeId(session.userId))
         throw Error("Jellyfin returned an invalid item or user ID.");
 
-    const auto document = request(session, "/Items/" + item.id + "?UserId=" + session.userId);
+    const auto document = request(session, "/Items/" + item.id + "?UserId=" + session.userId,
+                                  nullptr, false, cancelled);
     MediaDetails result;
     result.overview = getText(document, "Overview");
     if (result.overview.empty())
@@ -728,6 +732,39 @@ MediaDetails mediaDetails(const Session& session, const Item& item)
             result.versions.push_back(std::move(version));
     }
     return result;
+}
+
+VideoSource videoSource(const Session& session, const Item& item, const MediaVersion* version,
+                        const std::string& audio, const std::string& subtitles)
+{
+    const bool video = item.type == "Movie" || item.type == "Episode" || item.type == "Video" ||
+                       item.type == "MusicVideo";
+    if (!video || item.folder || !safeItemId(item.id) ||
+        !safeId(session.deviceId) || !safeId(session.token))
+        throw Error("Choose a playable Jellyfin video.");
+    const auto base = serverUrl(session.server);
+    if (!base.starts_with("https://"))
+        throw Error("Video playback requires HTTPS.");
+
+    auto url = base + "/Videos/" + item.id + "/stream.mp4"
+        "?Static=false&VideoCodec=h264&AudioCodec=aac&EnableAutoStreamCopy=false&AllowVideoStreamCopy=false"
+        "&AllowAudioStreamCopy=false&MaxWidth=1280&MaxHeight=720&VideoBitRate=2500000"
+        "&AudioBitRate=160000&MaxAudioChannels=2&MaxFramerate=30";
+    if (version && !version->id.empty() && safeItemId(version->id))
+        url += "&MediaSourceId=" + version->id;
+    if (version && !audio.empty()) {
+        if (auto track = std::ranges::find(version->audio, audio, &MediaTrack::language);
+            track != version->audio.end() && track->index >= 0)
+            url += "&AudioStreamIndex=" + std::to_string(track->index);
+    }
+    if (subtitles == "off") {
+        url += "&SubtitleStreamIndex=-1";
+    } else if (version && !subtitles.empty()) {
+        if (auto track = std::ranges::find(version->subtitles, subtitles, &MediaTrack::language);
+            track != version->subtitles.end() && track->index >= 0)
+            url += "&SubtitleMethod=Encode&SubtitleStreamIndex=" + std::to_string(track->index);
+    }
+    return {std::move(url), authorizationFor(session)};
 }
 
 void setPlayed(const Session& session, const Item& item, bool played)

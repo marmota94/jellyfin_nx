@@ -1,0 +1,11 @@
+{
+  "opening": "Abriendo video…",
+  "playing": "Reproduciendo",
+  "paused": "En pausa",
+  "pause": "Pausar",
+  "finished": "Terminó la reproducción.",
+  "error": "No se pudo reproducir este video.",
+  "replay": "Volver a reproducir",
+  "play": "Reproducir",
+  "time": "{0} · {1}"
+}
