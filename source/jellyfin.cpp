@@ -67,7 +67,7 @@ size_t receive(char* data, size_t size, size_t count, void* context) noexcept
 
 std::string transfer(const Session& session, const std::string& target, const std::string* post,
                      const char* accept, size_t limit, const std::atomic<bool>* cancelled = nullptr,
-                     long timeoutMs = 8000)
+                     long timeoutMs = 8000, const char* method = nullptr)
 {
     if (cancelled && cancelled->load(std::memory_order_relaxed))
         throw Error("The request was cancelled.");
@@ -123,6 +123,8 @@ std::string transfer(const Session& session, const std::string& target, const st
         curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, post->c_str());
         curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(post->size()));
     }
+    if (method)
+        curl_easy_setopt(curl.get(), CURLOPT_CUSTOMREQUEST, method);
 
     const auto result = curl_easy_perform(curl.get());
     if (result == CURLE_ABORTED_BY_CALLBACK)
@@ -179,6 +181,25 @@ std::optional<int> getIndex(const Json& object, const char* key)
     return std::nullopt;
 }
 
+bool getFlag(const Json& object, const char* key, bool fallback = false)
+{
+    const auto field = object.find(key);
+    return field != object.end() && field->is_boolean() ? field->get<bool>() : fallback;
+}
+
+std::string httpsTrailer(const Json& value)
+{
+    auto url = getText(value, "Url");
+    if (!url.starts_with("https://") || url.size() > 2048 ||
+        std::ranges::any_of(url, [](unsigned char c) { return c <= ' ' || c == 127 || c == '\\'; }))
+        return {};
+    const auto authority = std::string_view(url).substr(8, url.find_first_of("/?#", 8) - 8);
+    if (authority.empty() || authority.find('@') != authority.npos)
+        return {};
+    std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> parsed(curl_url(), curl_url_cleanup);
+    return parsed && curl_url_set(parsed.get(), CURLUPART_URL, url.c_str(), 0) == CURLUE_OK ? url : "";
+}
+
 MediaVersion readMediaVersion(const Json& source, const std::string& fallbackName)
 {
     MediaVersion version;
@@ -197,8 +218,14 @@ MediaVersion readMediaVersion(const Json& source, const std::string& fallbackNam
             continue;
         const auto type = getText(stream, "Type");
         if (type == "Video") {
-            if (version.videoCodec.empty())
+            if (version.videoCodec.empty()) {
                 version.videoCodec = getText(stream, "Codec");
+                version.width = getIndex(stream, "Width").value_or(0);
+                version.height = getIndex(stream, "Height").value_or(0);
+                version.videoRange = getText(stream, "VideoRangeType");
+                if (version.videoRange.empty() || version.videoRange == "Unknown")
+                    version.videoRange = getText(stream, "VideoRange");
+            }
             continue;
         }
         if (type != "Audio" && type != "Subtitle")
@@ -211,6 +238,8 @@ MediaVersion readMediaVersion(const Json& source, const std::string& fallbackNam
             track.title = getText(stream, "Title");
         track.language = getText(stream, "Language");
         track.codec = getText(stream, "Codec");
+        if (type == "Audio")
+            track.channels = getIndex(stream, "Channels").value_or(0);
         (type == "Audio" ? version.audio : version.subtitles).push_back(std::move(track));
     }
     return version;
@@ -230,6 +259,17 @@ double getTicks(const Json& object, const char* key)
         ? field->get<double>() : 0;
 }
 
+std::string readBackdropTag(const Json& entry)
+{
+    if (const auto backdrops = entry.find("BackdropImageTags");
+        backdrops != entry.end() && backdrops->is_array() && !backdrops->empty() && (*backdrops)[0].is_string()) {
+        auto tag = (*backdrops)[0].get<std::string>();
+        if (safeId(tag))
+            return tag;
+    }
+    return {};
+}
+
 std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
 {
     std::vector<Item> items;
@@ -239,7 +279,7 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
         Item item;
         item.id = getText(entry, "Id");
         item.name = getText(entry, "Name");
-        if (!safeId(item.id) || item.name.empty())
+        if (!safeItemId(item.id) || item.name.empty())
             continue;
         item.type = getText(entry, "Type");
         item.collection = getText(entry, "CollectionType");
@@ -247,9 +287,14 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
         item.seriesName = getText(entry, "SeriesName");
         item.posterId = item.id;
         item.year = getNumber(entry, "ProductionYear");
+        if (item.type == "Episode")
+            item.episodeNumber = getIndex(entry, "IndexNumber").value_or(-1);
         const auto images = entry.find("ImageTags");
         if (images != entry.end() && images->is_object())
             item.posterTag = getText(*images, "Primary");
+        if (item.type == "Episode")
+            item.thumbnailTag = item.posterTag;
+        item.backdropTag = readBackdropTag(entry);
         if (item.type == "Audio" && item.posterTag.empty()) {
             const auto albumId = getText(entry, "AlbumId");
             const auto albumPoster = getText(entry, "AlbumPrimaryImageTag");
@@ -266,6 +311,9 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
                 ? percentage->get<double>()
                 : duration > 0 ? 100 * getTicks(*userData, "PlaybackPositionTicks") / duration : 0;
             item.progress = static_cast<int>(std::clamp(progress, 0.0, 100.0));
+            item.unwatched = getIndex(*userData, "UnplayedItemCount").value_or(-1);
+            item.played = getFlag(*userData, "Played");
+            item.favorite = getFlag(*userData, "IsFavorite");
         }
         if (item.type == "Episode") {
             const auto seriesId = getText(entry, "SeriesId");
@@ -285,6 +333,12 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
                 item.overview.clear();
                 item.year = 0;
                 item.progress = 0;
+                item.thumbnailTag.clear();
+                item.backdropTag.clear();
+                item.unwatched = -1;
+                item.episodeNumber = -1;
+                item.played = false;
+                item.favorite = false;
                 item.posterId = seriesId;
                 item.posterTag = seriesPoster;
             }
@@ -305,6 +359,62 @@ Page readPage(const Json& document)
     if (entries == document.end() || !entries->is_array())
         throw Error("The server did not return a Jellyfin library list.");
     return {readItems(*entries), getNumber(document, "TotalRecordCount")};
+}
+
+Page itemsPage(const Session& session, const std::string& parent, int start, int limit,
+               const std::string& search, Sort sort)
+{
+    if ((!parent.empty() && !safeItemId(parent)) || !safeItemId(session.userId))
+        throw Error("Jellyfin returned an invalid library ID.");
+    std::string target = "/Items?UserId=" + session.userId +
+        "&StartIndex=" + std::to_string(start) + "&Limit=" + std::to_string(limit) +
+        "&Fields=Overview&EnableTotalRecordCount=true&EnableUserData=true"
+        "&EnableImages=true&EnableImageTypes=Primary,Backdrop";
+    if (!parent.empty())
+        target += "&ParentId=" + parent;
+    else
+        target += "&IncludeItemTypes=Movie,Series,Episode,MusicAlbum,MusicArtist,Audio,MusicVideo,Video";
+
+    if (!search.empty()) {
+        if (search.size() > 512)
+            throw Error("The search query is too long.");
+        std::unique_ptr<char, decltype(&curl_free)> encoded(
+            curl_easy_escape(nullptr, search.data(), static_cast<int>(search.size())), curl_free);
+        if (!encoded)
+            throw Error("Could not encode the search query.");
+        target += "&Recursive=true&SearchTerm=";
+        target += encoded.get();
+    }
+
+    switch (sort) {
+        case Sort::Default:
+            if (search.empty())
+                target += "&SortBy=IndexNumber,SortName&SortOrder=Ascending";
+            break;
+        case Sort::Name:
+            target += "&SortBy=SortName&SortOrder=Ascending";
+            break;
+        case Sort::Newest:
+            target += "&SortBy=DateCreated&SortOrder=Descending";
+            break;
+        case Sort::Year:
+            target += "&SortBy=ProductionYear&SortOrder=Descending";
+            break;
+        case Sort::Rating:
+            target += "&SortBy=CommunityRating&SortOrder=Descending";
+            break;
+    }
+    return readPage(request(session, target));
+}
+
+void setUserFlag(const Session& session, const Item& item, const char* route, bool enabled)
+{
+    if (!safeItemId(item.id) || !safeItemId(session.userId) || !safeId(session.token) ||
+        !safeId(session.deviceId) || !session.server.starts_with("https://"))
+        throw Error("Jellyfin returned an invalid item or user ID.");
+    const std::string body;
+    transfer(session, "/Users/" + session.userId + route + item.id, enabled ? &body : nullptr,
+             "Accept: application/json", MaxResponse, nullptr, 8000, enabled ? nullptr : "DELETE");
 }
 
 } // namespace
@@ -446,17 +556,18 @@ Page libraries(const Session& session)
     return readPage(request(session, "/UserViews?UserId=" + session.userId));
 }
 
-HomeFeed homeFeed(const Session& session)
+HomeFeed homeFeed(const Session& session, int shelfSize)
 {
     HomeFeed feed;
-    constexpr size_t shelfSize = 5;
+    const auto count = static_cast<std::size_t>(std::clamp(shelfSize, 3, 10));
+    const auto limit = "&Limit=" + std::to_string(count);
     const auto common = "UserId=" + session.userId +
-        "&Fields=Overview&EnableImages=true&EnableImageTypes=Primary";
+        "&Fields=Overview&EnableImages=true&EnableImageTypes=Primary,Backdrop";
     auto load = [&](Shelf& shelf, auto fetch) {
         try {
             shelf.items = fetch();
-            if (shelf.items.size() > shelfSize)
-                shelf.items.resize(shelfSize);
+            if (shelf.items.size() > count)
+                shelf.items.resize(count);
         } catch (const Error& error) {
             if (error.status == 401)
                 throw;
@@ -465,23 +576,27 @@ HomeFeed homeFeed(const Session& session)
     };
 
     load(feed.resume, [&] {
-        return readPage(request(session, "/UserItems/Resume?" + common +
-            "&Limit=5&MediaTypes=Video&EnableUserData=true&EnableTotalRecordCount=false")).items;
+        return readPage(request(session, "/UserItems/Resume?" + common + limit +
+            "&MediaTypes=Video&EnableUserData=true&EnableTotalRecordCount=false")).items;
+    });
+    load(feed.nextUp, [&] {
+        return readPage(request(session, "/Shows/NextUp?" + common + limit +
+            "&EnableResumable=false&EnableUserData=true&EnableTotalRecordCount=false")).items;
     });
     load(feed.movies, [&] {
-        return readItems(request(session, "/Items/Latest?" + common +
-            "&Limit=5&IncludeItemTypes=Movie&GroupItems=false", nullptr, true));
+        return readItems(request(session, "/Items/Latest?" + common + limit +
+            "&IncludeItemTypes=Movie&GroupItems=false", nullptr, true));
     });
     load(feed.series, [&] {
         auto series = readItems(request(session, "/Items/Latest?" + common +
-            "&Limit=20&IncludeItemTypes=Series,Episode&GroupItems=false", nullptr, true), true);
-        if (series.size() < shelfSize) {
+            "&Limit=" + std::to_string(count * 4) + "&IncludeItemTypes=Series,Episode&GroupItems=false", nullptr, true), true);
+        if (series.size() < count) {
             // Many recently added episodes may all belong to the same series.
             try {
-                auto recentlyAdded = readItems(request(session, "/Items/Latest?" + common +
-                    "&Limit=5&IncludeItemTypes=Series&GroupItems=false", nullptr, true));
+                auto recentlyAdded = readItems(request(session, "/Items/Latest?" + common + limit +
+                    "&IncludeItemTypes=Series&GroupItems=false", nullptr, true));
                 for (auto& item : recentlyAdded) {
-                    if (series.size() == shelfSize)
+                    if (series.size() == count)
                         break;
                     if (!std::ranges::any_of(series, [&](const Item& recent) { return recent.id == item.id; }))
                         series.push_back(std::move(item));
@@ -494,8 +609,8 @@ HomeFeed homeFeed(const Session& session)
         return series;
     });
     load(feed.favorites, [&] {
-        return readPage(request(session, "/Items?" + common +
-            "&Limit=5&IsFavorite=true&Recursive=true&IncludeItemTypes=Movie,Series,Episode"
+        return readPage(request(session, "/Items?" + common + limit +
+            "&IsFavorite=true&Recursive=true&IncludeItemTypes=Movie,Series,Episode"
             "&EnableTotalRecordCount=false")).items;
     });
 
@@ -521,26 +636,16 @@ HomeFeed homeFeed(const Session& session)
 }
 
 Page children(const Session& session, const std::string& parent, int start, int limit,
-              const std::string& search)
+              const std::string& search, Sort sort)
 {
-    if (!safeId(parent))
+    if (parent.empty())
         throw Error("Jellyfin returned an invalid library ID.");
-    std::string target = "/Items?UserId=" + session.userId + "&ParentId=" + parent +
-        "&StartIndex=" + std::to_string(start) + "&Limit=" + std::to_string(limit) +
-        "&Fields=Overview&EnableTotalRecordCount=true&EnableImages=true&EnableImageTypes=Primary";
-    if (search.empty()) {
-        target += "&SortBy=IndexNumber,SortName&SortOrder=Ascending";
-    } else {
-        if (search.size() > 512)
-            throw Error("The search query is too long.");
-        std::unique_ptr<char, decltype(&curl_free)> encoded(
-            curl_easy_escape(nullptr, search.data(), static_cast<int>(search.size())), curl_free);
-        if (!encoded)
-            throw Error("Could not encode the search query.");
-        target += "&Recursive=true&SearchTerm=";
-        target += encoded.get();
-    }
-    return readPage(request(session, target));
+    return itemsPage(session, parent, start, limit, search, sort);
+}
+
+Page searchAll(const Session& session, int start, int limit, const std::string& search, Sort sort)
+{
+    return search.empty() ? Page{} : itemsPage(session, {}, start, limit, search, sort);
 }
 
 MediaDetails mediaDetails(const Session& session, const Item& item)
@@ -556,6 +661,35 @@ MediaDetails mediaDetails(const Session& session, const Item& item)
     result.seriesName = getText(document, "SeriesName");
     if (result.seriesName.empty())
         result.seriesName = item.seriesName;
+    result.originalTitle = getText(document, "OriginalTitle");
+    result.officialRating = getText(document, "OfficialRating");
+    result.year = getNumber(document, "ProductionYear");
+    if (result.year == 0)
+        result.year = item.year;
+    if (const auto rating = document.find("CommunityRating");
+        rating != document.end() && rating->is_number() && *rating >= 0 && *rating <= 10)
+        result.communityRating = rating->get<double>();
+    result.backdropTag = readBackdropTag(document);
+    if (result.backdropTag.empty())
+        result.backdropTag = item.backdropTag;
+    result.unwatched = item.unwatched;
+    result.played = item.played;
+    result.favorite = item.favorite;
+    if (const auto userData = document.find("UserData"); userData != document.end() && userData->is_object()) {
+        result.unwatched = getIndex(*userData, "UnplayedItemCount").value_or(result.unwatched);
+        result.played = getFlag(*userData, "Played", result.played);
+        result.favorite = getFlag(*userData, "IsFavorite", result.favorite);
+    }
+    if (const auto trailers = document.find("RemoteTrailers");
+        trailers != document.end() && trailers->is_array()) {
+        for (const auto& trailer : *trailers) {
+            if (!trailer.is_object())
+                continue;
+            result.trailerUrl = httpsTrailer(trailer);
+            if (!result.trailerUrl.empty())
+                break;
+        }
+    }
     result.seasonNumber = getIndex(document, "ParentIndexNumber");
     result.episodeNumber = getIndex(document, "IndexNumber");
     constexpr std::uint64_t ticksPerMinute = 600'000'000;
@@ -569,14 +703,15 @@ MediaDetails mediaDetails(const Session& session, const Item& item)
         for (const auto& person : *people) {
             if (!person.is_object())
                 continue;
-            const auto type = getText(person, "Type");
-            if (type != "Actor" && type != "GuestStar")
+            Person entry{getText(person, "Id"), getText(person, "Name"), getText(person, "Role"),
+                getText(person, "Type"), getText(person, "PrimaryImageTag")};
+            if (entry.name.empty())
                 continue;
-            auto name = getText(person, "Name");
-            if (name.empty())
-                continue;
-            const auto role = getText(person, "Role");
-            result.cast.push_back(role.empty() ? std::move(name) : name + " as " + role);
+            if (!safeItemId(entry.id) || !safeId(entry.posterTag))
+                entry.posterTag.clear();
+            if (entry.type == "Actor" || entry.type == "GuestStar")
+                result.cast.push_back(entry.role.empty() ? entry.name : entry.name + " as " + entry.role);
+            result.people.push_back(std::move(entry));
         }
     }
 
@@ -593,6 +728,26 @@ MediaDetails mediaDetails(const Session& session, const Item& item)
             result.versions.push_back(std::move(version));
     }
     return result;
+}
+
+void setPlayed(const Session& session, const Item& item, bool played)
+{
+    setUserFlag(session, item, "/PlayedItems/", played);
+}
+
+void setFavorite(const Session& session, const Item& item, bool favorite)
+{
+    setUserFlag(session, item, "/FavoriteItems/", favorite);
+}
+
+std::optional<Item> themeSong(const Session& session, const Item& item)
+{
+    if (!safeItemId(item.id) || !safeItemId(session.userId))
+        throw Error("Jellyfin returned an invalid item or user ID.");
+    const auto document = request(session, "/Items/" + item.id + "/ThemeSongs?UserId=" + session.userId);
+    auto songs = readPage(document).items;
+    auto track = std::ranges::find(songs, "Audio", &Item::type);
+    return track == songs.end() ? std::nullopt : std::optional<Item>{std::move(*track)};
 }
 
 std::string audioStream(const Session& session, const Item& item, const std::atomic<bool>& cancelled)
@@ -629,6 +784,15 @@ std::string poster(const Session& session, const std::string& itemId, const std:
     return transfer(session, "/Items/" + itemId + "/Images/Primary?tag=" + tag +
         "&maxWidth=240&maxHeight=360&quality=82&format=Jpg",
         nullptr, "Accept: image/jpeg, image/png", 256 * 1024, cancelled);
+}
+
+std::string backdrop(const Session& session, const std::string& itemId, const std::string& tag)
+{
+    if (!safeItemId(itemId) || !safeId(tag))
+        return {};
+    return transfer(session, "/Items/" + itemId + "/Images/Backdrop/0?tag=" + tag +
+        "&maxWidth=720&maxHeight=400&quality=82&format=Jpg",
+        nullptr, "Accept: image/jpeg, image/png", 768 * 1024);
 }
 
 void signOut(const Session& session)

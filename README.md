@@ -42,24 +42,24 @@ resources bundled inside it.
 3. Home shows your Jellyfin profile, server, and libraries in the sidebar.
    Press **Y** or select the sidebar arrow to switch between the full sidebar
    and a compact icon rail. The app remembers your choice.
-   Explore Continue Watching, Recent Movies, Recent Series, and Favorites as
-   poster shelves. Select a title to open its details or browse its seasons.
-4. Open a library to browse its posters. Use **Search** to find titles inside
-   the current folder or its subfolders and **L/R** to change pages. Select
-   a poster to open a folder, season, or title details. **B** goes up a level.
-5. Open a movie or episode to read its synopsis and cast. Choose a media version
-   to see its codec, file size, and tracks. Preferred audio and subtitle
-   languages are saved for future video playback support.
-6. Select **Download original** on a movie, episode, or track to save it to
-   `/switch/jellyfin_nx/downloads/`. You can browse while the download runs or
-   cancel it from the progress bar. A track's **Play** button opens the music
+   Use **Search** to find titles across your libraries. Explore the featured
+   movie carousel, Continue Watching, Next Up, and the latest movies and series.
+4. Open a library to browse posters with **Search**, **Sort by**, and **L/R**
+   page navigation. A show opens with season posters and cast. Open a season to
+   see a list of episode thumbnails and watch status. **B** goes up a level.
+5. Movie and episode details show available ratings, cast, and file specs.
+   Use the watch and favorite actions to update Jellyfin. When Jellyfin provides
+   a remote trailer, **Trailer** shows a QR code to open it on a phone.
+6. Select **Download** for the original video or a Jellyfin transcode capped at
+   1080p or 720p. Files are saved to `/switch/jellyfin_nx/downloads/`. The
+   **Downloads** settings panel shows SD usage and can delete selected files.
+   A track's **Play** button opens the music
    player with cover art, a waveform, and synced lyrics when Jellyfin provides
    them from an LRC file. The player buffers up to 24 MiB of MP3 audio per track.
-7. Open **Settings** from the sidebar. **Appearance** has the app language,
-   theme, and poster-colored backgrounds. **Libraries** has page size and
-   grouping. **Account** shows the signed-in user and server, with connection
-   testing and sign-out. Preferences persist on the SD card. **About** shows
-   app and server versions.
+7. Open **Settings** to choose a Classic or Cinematic dashboard, show or hide
+   sections, adjust shelf sizes, change the title bar, theme, and background, or enable
+   the poster screensaver. **Subtitles** saves size and opacity preferences
+   and previews them. Video playback support is pending.
    Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
@@ -71,6 +71,18 @@ the file and asks Jellyfin to revoke the token.
 HTTPS verifies the certificate and hostname. The NRO includes the
 [Let's Encrypt ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/)
 for Switch firmware whose trust store lacks them.
+
+## GitHub Releases
+
+The **Updates** panel can check for a stable release and install its verified
+`jellyfin_nx.nro` asset. The app must be launched from
+`/switch/jellyfin_nx/jellyfin_nx.nro`. Private releases require a GitHub
+fine-grained token with Contents read access to this repository. Enter it in
+Updates or provide `JELLYFIN_NX_GITHUB_TOKEN` at launch for authenticated
+startup checks. The token stays in memory.
+
+Build a release with CMake's `-DJELLYFIN_NX_BUILD_VERSION=X.Y.Z`, publish it
+under `vX.Y.Z`, and attach the built NRO under the exact name `jellyfin_nx.nro`.
 
 ## Host integration test
 

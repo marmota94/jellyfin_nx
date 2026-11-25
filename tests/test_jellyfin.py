@@ -82,7 +82,8 @@ class Jellyfin(BaseHTTPRequestHandler):
 
         query = parse_qs(path.query)
         posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107),
-                   "show-1": (21, 90, 122), "album-1": (29, 52, 106)}
+                   "show-1": (21, 90, 122), "album-1": (29, 52, 106), "actor-1": (14, 37, 83),
+                   "episode-1": (58, 41, 92)}
         if path.path == "/jellyfin/Users/viewer-id/Images/Primary":
             assert query["maxWidth"] == ["96"] and query["maxHeight"] == ["96"]
             if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
@@ -96,12 +97,41 @@ class Jellyfin(BaseHTTPRequestHandler):
             return self.reply_image(posters[poster_id])
         if path.path.endswith("/Images/Primary"):
             return self.reply(404)
+        if path.path == "/jellyfin/Items/movie-01/Images/Backdrop/0":
+            assert query["tag"] == ["mock-backdrop"]
+            assert query["maxWidth"] == ["720"] and query["maxHeight"] == ["400"]
+            return self.reply_image((35, 90, 135))
+        if path.path.endswith("/Images/Backdrop/0"):
+            return self.reply(404)
 
         if path.path == "/jellyfin/Items/movie-01/Download":
-            payload = b"fixture-video-data"
-            self.send_response(200)
+            original = b"fixture-video-data"
+            requested_range = self.headers.get("Range")
+            assert requested_range in (None, "bytes=0-0")
+            payload = original[:1] if requested_range else original
+            self.send_response(206 if requested_range else 200)
             self.send_header("Content-Type", "video/mp4")
             self.send_header("Content-Disposition", 'attachment; filename="../../attempt.mp4"')
+            self.send_header("Content-Length", str(len(payload)))
+            if requested_range:
+                self.send_header("Content-Range", f"bytes 0-0/{len(original)}")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if path.path == "/jellyfin/Items/blocked-movie/Download":
+            return self.reply(403)
+        if path.path == "/jellyfin/Videos/movie-01/stream.mp4":
+            assert self.headers.get("Range") is None
+            assert all(query[key] == ["false"] for key in
+                       ("EnableAutoStreamCopy", "AllowVideoStreamCopy", "AllowAudioStreamCopy"))
+            assert query["VideoCodec"] == ["h264"] and query["AudioCodec"] == ["aac"]
+            heights = {"720": ("1280", "3000000"), "1080": ("1920", "6000000")}
+            height = query["MaxHeight"][0]
+            width, bitrate = heights[height]
+            assert query["MaxWidth"] == [width] and query["VideoBitRate"] == [bitrate]
+            payload = f"fixture-{height}p-video".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -130,22 +160,40 @@ class Jellyfin(BaseHTTPRequestHandler):
             item_id = f"movie-{number}"
             versions = [
                 {"Id": "version-4k", "Name": "4K", "Container": "mkv", "Size": 12_345_678_901, "MediaStreams": [
-                    {"Type": "Video", "Index": 1, "Codec": "hevc"},
-                    {"Type": "Audio", "Index": 0, "Language": "eng", "Codec": "dts", "DisplayTitle": "English 5.1"},
+                    {"Type": "Video", "Index": 1, "Codec": "hevc", "Width": 3840, "Height": 2160,
+                     "VideoRange": "HDR", "VideoRangeType": "HDR10"},
+                    {"Type": "Audio", "Index": 0, "Language": "eng", "Codec": "dts", "Channels": 6,
+                     "DisplayTitle": "English 5.1"},
                     {"Type": "Audio", "Index": 2, "Language": "spa", "Codec": "aac", "Title": "Latin American Spanish"},
                     {"Type": "Subtitle", "Index": 3, "Language": "spa", "Codec": "subrip"},
                 ]},
                 {"Id": "version-hd", "Name": "1080p", "Container": "mp4", "Size": 1_234_567_890, "MediaStreams": [
-                    {"Type": "Video", "Index": 0, "Codec": "h264"},
+                    {"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080,
+                     "VideoRange": "SDR"},
                     {"Type": "Audio", "Index": 1, "Language": "eng", "Codec": "aac"},
                 ]},
             ]
             return self.reply(200, item(item_id, f"Movie {number}", "Movie", Overview="A more complete synopsis.",
+                                        OriginalTitle="Original Movie", ProductionYear=2024, OfficialRating="PG-13",
+                                        CommunityRating=8.4, UserData=self.user_data(item_id),
                                         RunTimeTicks=75_600_000_000 if number == "01" else -1,
-                                        People=[{"Type": "Actor", "Name": "Greta James", "Role": "Pilot"},
+                                        People=[{"Type": "Actor", "Name": "Greta James", "Role": "Pilot",
+                                                 "Id": "actor-1", "PrimaryImageTag": "mock-cover"},
                                                 {"Type": "GuestStar", "Name": "Gita Singh"},
                                                 {"Type": "Director", "Name": "Ignored Director"}],
+                                        RemoteTrailers=[{"Url": "file:///unsafe"}, {"Url": "https://bad@invalid"},
+                                                        {"Url": "https://trailers.example.test/watch?movie=01"}],
                                         MediaSources=versions))
+        if path.path == "/jellyfin/Items/show-1":
+            return self.reply(200, item("show-1", "Example Show", "Series",
+                                        Overview="A mystery unfolds across the city.", ProductionYear=2022,
+                                        People=[{"Type": "Actor", "Name": "Greta James", "Role": "Pilot",
+                                                 "Id": "actor-1", "PrimaryImageTag": "mock-cover"}],
+                                        UserData=self.user_data("show-1", 3)))
+        if path.path == "/jellyfin/Items/show-1/ThemeSongs":
+            return self.reply(200, {"Items": [item("audio-1", "River", "Audio")], "TotalRecordCount": 1})
+        if path.path == "/jellyfin/Items/movie-01/ThemeSongs":
+            return self.reply(200, {"Items": [], "TotalRecordCount": 0})
         if path.path == "/jellyfin/Items/episode-1":
             if ('DeviceId="detail-retry-fixture"' in self.headers.get("Authorization", "") and
                     not getattr(self.server, "episode_details_failed", False)):
@@ -154,6 +202,7 @@ class Jellyfin(BaseHTTPRequestHandler):
             return self.reply(200, item("episode-1", "The First Episode", "Episode", Container="mkv",
                                         SeriesName="Example Show", ParentIndexNumber=1, IndexNumber=3,
                                         RunTimeTicks=25_800_000_000, People=[{"Type": "Actor", "Name": "Lee Reed"}],
+                                        UserData=self.user_data("episode-1"),
                                         MediaStreams=[
                 {"Type": "Video", "Index": 0, "Codec": "h264"},
                 {"Type": "Audio", "Index": -1, "Language": "eng", "Codec": "aac"},
@@ -169,7 +218,7 @@ class Jellyfin(BaseHTTPRequestHandler):
 
         if path.path == "/jellyfin/UserItems/Resume":
             assert query["MediaTypes"] == ["Video"]
-            assert query["Limit"] == ["5"] and query["EnableUserData"] == ["true"]
+            assert 3 <= int(query["Limit"][0]) <= 10 and query["EnableUserData"] == ["true"]
             entries = [
                 item("episode-1", "The First Episode", "Episode", SeriesId="show-1", SeriesName="Example Show",
                      Overview="The crew investigates a new signal as an unexpected arrival changes their plans.",
@@ -179,16 +228,28 @@ class Jellyfin(BaseHTTPRequestHandler):
             ]
             return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
 
+        if path.path == "/jellyfin/Shows/NextUp":
+            assert 3 <= int(query["Limit"][0]) <= 10
+            assert query["EnableResumable"] == ["false"] and query["EnableUserData"] == ["true"]
+            entries = [item("episode-1", "The First Episode", "Episode", SeriesId="show-1",
+                            SeriesName="Example Show", IndexNumber=3, SeriesPrimaryImageTag="mock-cover")]
+            return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
+
         if path.path == "/jellyfin/Items/Latest":
             assert query["GroupItems"] == ["false"]
             if query["IncludeItemTypes"] == ["Movie"]:
-                assert query["Limit"] == ["5"]
+                assert 3 <= int(query["Limit"][0]) <= 10
+                if 'DeviceId="carousel-empty-fixture"' in self.headers.get("Authorization", ""):
+                    return self.reply(200, [])
                 return self.reply(200, [
-                    item("movie-01", "Movie 01", "Movie", ImageTags={"Primary": "mock-cover"}),
-                    item("movie-03", "Movie 03", "Movie", ImageTags={"Primary": "mock-cover"}),
+                    item("movie-01", "Movie 01", "Movie", ProductionYear=2024,
+                         Overview="A film description.", BackdropImageTags=["mock-backdrop"],
+                         ImageTags={"Primary": "mock-cover"}),
+                    item("movie-03", "Movie 03", "Movie", ProductionYear=2022,
+                         Overview="Another film description.", ImageTags={"Primary": "mock-cover"}),
                 ])
             if query["IncludeItemTypes"] == ["Series"]:
-                assert query["Limit"] == ["5"]
+                assert 3 <= int(query["Limit"][0]) <= 10
                 if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
                     return self.reply(503)
                 return self.reply(200, [
@@ -196,7 +257,7 @@ class Jellyfin(BaseHTTPRequestHandler):
                     item("show-2", "Another Series", "Series"),
                     item("show-3", "Third Series", "Series"),
                 ])
-            assert query["IncludeItemTypes"] == ["Series,Episode"] and query["Limit"] == ["20"]
+            assert query["IncludeItemTypes"] == ["Series,Episode"] and 12 <= int(query["Limit"][0]) <= 40
             return self.reply(200, [
                 item("episode-2", "Second Episode", "Episode", SeriesId="show-1", SeriesName="Example Show",
                      SeriesPrimaryImageTag="mock-cover"),
@@ -206,7 +267,7 @@ class Jellyfin(BaseHTTPRequestHandler):
 
         assert path.path == "/jellyfin/Items", self.path
         if query.get("IsFavorite") == ["true"]:
-            assert query["Recursive"] == ["true"] and query["Limit"] == ["5"]
+            assert query["Recursive"] == ["true"] and 3 <= int(query["Limit"][0]) <= 10
             if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):
                 return self.reply(503)
             entries = [item("movie-05", "Movie 05", "Movie", ImageTags={"Primary": "mock-cover"})]
@@ -216,24 +277,60 @@ class Jellyfin(BaseHTTPRequestHandler):
             "movies": [item(f"movie-{n:02}", f"Movie {n:02}", "Movie", ProductionYear=2024,
                             Overview="A film description.",
                             ImageTags={"Primary": "mock-cover"} if n in (1, 3, 4, 5) else {}) for n in range(1, 32)],
-            "shows": [item("show-1", "Example Show", "Series")],
-            "show-1": [item("season-1", "Season 1", "Season")],
-            "season-1": [item("episode-1", "The First Episode", "Episode")],
+            "shows": [item("show-1", "Example Show", "Series", BackdropImageTags=["show-backdrop"],
+                           ImageTags={"Primary": "mock-cover"}, UserData=self.user_data("show-1", 3))],
+            "show-1": [item("season-1", "Season 1", "Season", UserData=self.user_data("season-1", 1))],
+            "season-1": [item("episode-1", "The First Episode", "Episode", IndexNumber=3,
+                              Overview="The crew investigates a signal.", ImageTags={"Primary": "mock-cover"},
+                              UserData=self.user_data("episode-1"))],
             "music": [item("audio-1", "River", "Audio", AlbumId="album-1", AlbumPrimaryImageTag="mock-cover")],
         }
-        entries = children[query["ParentId"][0]]
+        if "ParentId" in query:
+            entries = children[query["ParentId"][0]]
+        else:
+            assert query["IncludeItemTypes"] == ["Movie,Series,Episode,MusicAlbum,MusicArtist,Audio,MusicVideo,Video"]
+            entries = [entry for library in children.values() for entry in library]
         start = int(query["StartIndex"][0])
         limit = int(query["Limit"][0])
         if "SearchTerm" in query:
             assert query["Recursive"] == ["true"]
-            assert "SortBy" not in query
             term = query["SearchTerm"][0]
             if term == "café & 100%":
                 term = "Movie 01"
             entries = [entry for entry in entries if term.casefold() in entry["Name"].casefold()]
-        else:
-            assert query["SortBy"] == ["IndexNumber,SortName"]
+        order = query.get("SortBy", [""])[0]
+        if order in {"DateCreated", "ProductionYear", "CommunityRating"}:
+            assert query["SortOrder"] == ["Descending"]
+            entries = list(reversed(entries))
+        elif order == "SortName":
+            assert query["SortOrder"] == ["Ascending"]
+            entries = sorted(entries, key=lambda entry: entry["Name"])
+        elif "SearchTerm" not in query:
+            assert order == "IndexNumber,SortName"
         return self.reply(200, {"Items": entries[start:start + limit], "TotalRecordCount": len(entries)})
+
+    def user_data(self, item_id, pending=None):
+        flags = getattr(self.server, "user_flags", {})
+        state = {"Played": flags.get(("PlayedItems", item_id), False),
+                 "IsFavorite": flags.get(("FavoriteItems", item_id), False)}
+        if pending is not None:
+            state["UnplayedItemCount"] = 0 if state["Played"] else pending
+        return state
+
+    def update_flag(self, enabled):
+        parts = urlsplit(self.path).path.split("/")
+        if len(parts) != 6 or parts[:4] != ["", "jellyfin", "Users", "viewer-id"]:
+            return False
+        route, item_id = parts[4:6]
+        assert route in ("PlayedItems", "FavoriteItems")
+        if not self.authenticated():
+            self.reply(401)
+            return True
+        if not hasattr(self.server, "user_flags"):
+            self.server.user_flags = {}
+        self.server.user_flags[(route, item_id)] = enabled
+        self.reply(200, self.user_data(item_id))
+        return True
 
     def authenticated(self):
         authorization = self.headers.get("Authorization", "")
@@ -251,11 +348,17 @@ class Jellyfin(BaseHTTPRequestHandler):
                 return self.reply(401)
             self.server.signed_in = True
             return self.reply(200, {"User": {"Id": "viewer-id"}, "AccessToken": "mock-token"})
+        if self.update_flag(True):
+            return
         assert self.path == "/jellyfin/Sessions/Logout"
         if not self.authenticated():
             return self.reply(401)
         self.server.signed_in = False
         return self.reply(204)
+
+    def do_DELETE(self):
+        assert isinstance(self.connection, ssl.SSLSocket)
+        assert self.update_flag(False)
 
     def log_message(self, *_args):
         pass

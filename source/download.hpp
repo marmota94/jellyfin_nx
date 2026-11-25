@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace jellyfin {
 
@@ -16,6 +17,23 @@ struct DownloadProgress {
     std::atomic<bool> cancelled{false};
 };
 
-std::string download(const Session& session, const Item& item, DownloadProgress& progress);
+enum class DownloadQuality { Original, HD1080, HD720 };
+
+struct DownloadStorage {
+    std::uint64_t downloaded = 0;
+    std::uint64_t capacity = 0;
+    std::uint64_t available = 0;
+};
+
+struct DownloadFile {
+    std::string name;
+    std::uint64_t size;
+};
+
+std::string download(const Session& session, const Item& item, DownloadProgress& progress,
+                     DownloadQuality quality = DownloadQuality::Original);
+DownloadStorage downloadStorage();
+std::vector<DownloadFile> downloadedFiles();
+void deleteDownload(const std::string& name);
 
 } // namespace jellyfin

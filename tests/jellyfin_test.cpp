@@ -20,14 +20,20 @@ int main(int argc, char** argv)
 
     auto preferences = Preferences::load();
     assert(preferences.theme == 0 && !preferences.posterColors && !preferences.groupLibraries);
-    assert(!preferences.sidebarCollapsed);
+    assert(!preferences.sidebarCollapsed && preferences.titleBar == 0);
     assert(preferences.language == "auto");
     preferences.theme = 3;
+    preferences.titleBar = 1;
     preferences.posterColors = preferences.groupLibraries = true;
     preferences.audio = "spa";
     preferences.subtitles = "off";
     preferences.language = "es-419";
     preferences.sidebarCollapsed = true;
+    preferences.dashboardStyle = 1;
+    preferences.dashboardSections = 5;
+    preferences.shelfSize = 4;
+    preferences.screenSaver = 5;
+    preferences.automaticUpdates = true;
     assert(preferences.save());
     preferences.pageSize = 50;
     assert(preferences.save());
@@ -35,7 +41,9 @@ int main(int argc, char** argv)
     assert(preferences.theme == 3 && preferences.posterColors && preferences.groupLibraries);
     assert(preferences.pageSize == 50 && preferences.audio == "spa" && preferences.subtitles == "off");
     assert(preferences.language == "es-419");
-    assert(preferences.sidebarCollapsed);
+    assert(preferences.sidebarCollapsed && preferences.titleBar == 1);
+    assert(preferences.dashboardStyle == 1 && preferences.dashboardSections == 5 && preferences.shelfSize == 4);
+    assert(preferences.screenSaver == 5 && preferences.automaticUpdates);
 
     jellyfin::checkServer(https + "/");
     jellyfin::checkServer(http);
@@ -84,8 +92,13 @@ int main(int argc, char** argv)
     assert(episode.id == "episode-1" && episode.seriesName == "Example Show");
     assert(episode.posterId == "show-1" && episode.posterTag == "mock-cover" && episode.progress == 42);
     assert(home.resume.items[1].progress == 27);
+    assert(!home.nextUp.unavailable && home.nextUp.items.size() == 1 &&
+           home.nextUp.items[0].episodeNumber == 3);
     assert(jellyfin::poster(session, episode.posterId, episode.posterTag).starts_with("\x89PNG"));
     assert(!home.movies.unavailable && home.movies.items.size() == 2 && home.movies.items[0].id == "movie-01");
+    assert(home.movies.items[0].backdropTag == "mock-backdrop");
+    assert(jellyfin::backdrop(session, home.movies.items[0].id, home.movies.items[0].backdropTag).starts_with("\x89PNG"));
+    assert(jellyfin::backdrop(session, "..", "mock-backdrop").empty());
     assert(!home.series.unavailable && home.series.items.size() == 3);
     assert(home.series.items[0].id == "show-1" && home.series.items[0].type == "Series");
     assert(home.series.items[0].folder && home.series.items[0].posterTag == "mock-cover");
@@ -99,6 +112,10 @@ int main(int argc, char** argv)
     assert(incomplete.favorites.unavailable && incomplete.favorites.items.empty());
     assert(!incomplete.resume.unavailable && !incomplete.movies.unavailable && !incomplete.series.unavailable);
     assert(incomplete.series.items.size() == 2);
+    incompleteSession.deviceId = "carousel-empty-fixture";
+    const auto empty = jellyfin::homeFeed(incompleteSession, 3);
+    assert(!empty.movies.unavailable && empty.movies.items.empty());
+    assert(!empty.nextUp.unavailable && !empty.nextUp.items.empty());
 
     const auto movies = jellyfin::children(session, "movies", 0, 30);
     assert(movies.items.size() == 30 && movies.total == 31);
@@ -112,32 +129,61 @@ int main(int argc, char** argv)
     const auto results = jellyfin::children(session, "movies", 0, 30, "café & 100%");
     assert(results.total == 1 && results.items.at(0).id == "movie-01");
     assert(jellyfin::children(session, "movies", 0, 30, "no matching title").items.empty());
+    const auto sorted = jellyfin::children(session, "movies", 0, 1, {}, jellyfin::Sort::Rating);
+    assert(sorted.total == 31 && sorted.items.at(0).id == "movie-31");
+    const auto globalResults = jellyfin::searchAll(session, 0, 30, "Example", jellyfin::Sort::Name);
+    assert(globalResults.total == 1 && globalResults.items.at(0).id == "show-1");
+    assert(jellyfin::searchAll(session, 0, 30, {}).items.empty());
 
     const auto details = jellyfin::mediaDetails(session, movies.items[0]);
     assert(details.overview == "A more complete synopsis.");
     assert(details.runtimeMinutes == 126 && !details.seasonNumber && !details.episodeNumber);
+    assert(details.originalTitle == "Original Movie" && details.officialRating == "PG-13" &&
+           details.communityRating == 8.4 && details.year == 2024);
+    assert(details.trailerUrl == "https://trailers.example.test/watch?movie=01");
     assert(!jellyfin::mediaDetails(session, next.items[0]).runtimeMinutes);
     assert((details.cast == std::vector<std::string>{"Greta James as Pilot", "Gita Singh"}));
+    assert(details.people.size() == 3 && details.people.back().type == "Director");
+    assert(jellyfin::poster(session, details.people[0].id, details.people[0].posterTag).starts_with("\x89PNG"));
     assert(details.versions.size() == 2);
     const auto& primary = details.versions[0];
     assert(primary.id == "version-4k" && primary.name == "4K" && primary.container == "mkv");
     assert(primary.videoCodec == "hevc" && primary.size == 12345678901ULL);
+    assert(primary.width == 3840 && primary.height == 2160 && primary.videoRange == "HDR10");
     assert(primary.audio.size() == 2 && primary.subtitles.size() == 1);
     assert(primary.audio[0].index == 0 && primary.audio[0].title == "English 5.1");
     assert(primary.audio[0].language == "eng" && primary.audio[0].codec == "dts");
+    assert(primary.audio[0].channels == 6);
     assert(primary.audio[1].language == "spa" && primary.audio[1].title == "Latin American Spanish");
     assert(primary.subtitles[0].index == 3 && primary.subtitles[0].language == "spa");
     assert(details.versions[1].videoCodec == "h264" && details.versions[1].subtitles.empty());
     auto invalidItem = movies.items[0];
     invalidItem.id = "..";
     expectError(0, [&] { jellyfin::mediaDetails(session, invalidItem); });
+    expectError(0, [&] { jellyfin::setPlayed(session, invalidItem, true); });
 
     const auto series = jellyfin::children(session, "shows", 0, 30);
     assert(series.items.size() == 1 && series.items[0].folder);
+    const auto& show = series.items[0];
+    assert(show.unwatched == 3 && !show.played && !show.favorite);
+    const auto showDetails = jellyfin::mediaDetails(session, show);
+    assert(!showDetails.played && !showDetails.favorite && showDetails.people.size() == 1);
+    assert(jellyfin::themeSong(session, show)->id == "audio-1");
+    assert(!jellyfin::themeSong(session, movies.items[0]));
+    jellyfin::setPlayed(session, show, true);
+    jellyfin::setFavorite(session, show, true);
+    const auto updatedShow = jellyfin::children(session, "shows", 0, 30).items.at(0);
+    assert(updatedShow.played && updatedShow.favorite && updatedShow.unwatched == 0);
+    jellyfin::setPlayed(session, show, false);
+    jellyfin::setFavorite(session, show, false);
+    const auto resetShow = jellyfin::mediaDetails(session, show);
+    assert(!resetShow.played && !resetShow.favorite);
     const auto seasons = jellyfin::children(session, series.items[0].id, 0, 30);
-    assert(seasons.items.size() == 1 && seasons.items[0].folder);
+    assert(seasons.items.size() == 1 && seasons.items[0].folder && seasons.items[0].unwatched == 1);
     const auto episodes = jellyfin::children(session, seasons.items[0].id, 0, 30);
     assert(episodes.items.size() == 1 && !episodes.items[0].folder);
+    assert(episodes.items[0].episodeNumber == 3 && !episodes.items[0].played &&
+           episodes.items[0].thumbnailTag == "mock-cover");
     auto episodeWithOverview = episodes.items[0];
     episodeWithOverview.overview = "Synopsis from the library.";
     const auto episodeDetails = jellyfin::mediaDetails(session, episodeWithOverview);
@@ -181,7 +227,36 @@ int main(int argc, char** argv)
     const std::string mediaBytes((std::istreambuf_iterator<char>(media)), {});
     assert(mediaBytes == expectedMedia);
     media.close();
-    assert(std::filesystem::remove(downloaded) && std::filesystem::is_empty(downloadDirectory));
+
+    jellyfin::DownloadProgress lowerProgress;
+    const auto lower = jellyfin::download(session, movies.items[0], lowerProgress, jellyfin::DownloadQuality::HD720);
+    assert(std::filesystem::path(lower) == downloadDirectory / "Movie 01 [movie-01] [720p].mp4");
+    assert(lowerProgress.received == std::string("fixture-720p-video").size());
+    jellyfin::DownloadProgress fullProgress;
+    const auto full = jellyfin::download(session, movies.items[0], fullProgress, jellyfin::DownloadQuality::HD1080);
+    assert(std::filesystem::path(full) == downloadDirectory / "Movie 01 [movie-01] [1080p].mp4");
+    assert(fullProgress.received == std::string("fixture-1080p-video").size());
+    auto blocked = movies.items[0];
+    blocked.id = "blocked-movie";
+    jellyfin::DownloadProgress blockedProgress;
+    expectError(403, [&] { jellyfin::download(session, blocked, blockedProgress, jellyfin::DownloadQuality::HD720); });
+
+    const auto partial = downloadDirectory / ".download-123.part";
+    const auto foreign = downloadDirectory / "notes.mp4";
+    std::ofstream(partial) << "incomplete";
+    std::ofstream(foreign) << "not a Jellyfin download";
+    const auto files = jellyfin::downloadedFiles();
+    const auto storage = jellyfin::downloadStorage();
+    assert(files.size() == 3 && storage.downloaded == expectedMedia.size() + lowerProgress.received + fullProgress.received);
+    assert(storage.capacity > 0 && storage.available <= storage.capacity);
+    expectError(0, [&] { jellyfin::deleteDownload("../session.json"); });
+    expectError(0, [&] { jellyfin::deleteDownload(foreign.filename().string()); });
+    for (const auto& file : files) {
+        jellyfin::deleteDownload(file.name);
+        jellyfin::deleteDownload(file.name);
+    }
+    assert(jellyfin::downloadedFiles().empty() && jellyfin::downloadStorage().downloaded == 0);
+    assert(std::filesystem::remove(partial) && std::filesystem::remove(foreign) && std::filesystem::is_empty(downloadDirectory));
 
     jellyfin::forgetLogin();
     assert(!jellyfin::loadLogin() && !std::filesystem::exists(loginFile));

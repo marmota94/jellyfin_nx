@@ -8,18 +8,19 @@ endif()
 
 include("${AURORE_LIBRARY}/cmake/commonOption.cmake")
 include("${AURORE_LIBRARY}/cmake/toolchain.cmake")
-project(jellyfin_nx VERSION 0.1.0 LANGUAGES C CXX)
+set(JELLYFIN_NX_BUILD_VERSION "0.1.0" CACHE STRING "App version matching the GitHub release tag")
+project(jellyfin_nx VERSION ${JELLYFIN_NX_BUILD_VERSION} LANGUAGES C CXX)
 
 add_subdirectory("${AURORE_LIBRARY}" aurore)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MIXER REQUIRED SDL2_mixer)
-add_executable(jellyfin_nx source/main.cpp source/jellyfin.cpp source/download.cpp source/music_player.cpp
+add_executable(jellyfin_nx source/main.cpp source/jellyfin.cpp source/download.cpp source/music_player.cpp source/update.cpp
     "${AURORE_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
 target_compile_features(jellyfin_nx PRIVATE cxx_std_23)
 target_compile_definitions(jellyfin_nx PRIVATE JELLYFIN_NX_VERSION="${PROJECT_VERSION}")
 target_include_directories(jellyfin_nx PRIVATE ${MIXER_INCLUDE_DIRS})
 target_link_directories(jellyfin_nx PRIVATE ${MIXER_STATIC_LIBRARY_DIRS})
-target_link_libraries(jellyfin_nx PRIVATE Aurore::aurore ${MIXER_STATIC_LIBRARIES} curl z nx)
+target_link_libraries(jellyfin_nx PRIVATE Aurore::aurore ${MIXER_STATIC_LIBRARIES} curl mbedcrypto z nx)
 
 set(ROMFS "${CMAKE_CURRENT_BINARY_DIR}/resources")
 add_custom_target(jellyfin_nx_package ALL DEPENDS jellyfin_nx

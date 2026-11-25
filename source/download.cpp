@@ -12,12 +12,18 @@
 #include <filesystem>
 #include <memory>
 #include <string_view>
+#include <system_error>
 #include <unistd.h>
 
 namespace jellyfin {
 namespace {
 
 constexpr char DownloadDirectory[] = "sdmc:/switch/jellyfin_nx/downloads";
+constexpr std::string_view MediaExtensions =
+    "|3gp|aac|ac3|aif|aiff|alac|ape|asf|avi|eac3|flac|flv|m2ts|m4a|m4b|m4v|"
+    "mka|mkv|mov|mp2|mp3|mp4|mpeg|mpg|mts|oga|ogg|ogv|opus|rm|rmvb|ts|"
+    "vob|wav|webm|wma|wmv|wv|";
+namespace fs = std::filesystem;
 
 bool asciiLetterOrDigit(unsigned char c)
 {
@@ -32,9 +38,39 @@ bool safeId(std::string_view value)
         });
 }
 
+bool fileTitleCharacter(unsigned char c)
+{
+    return asciiLetterOrDigit(c) || c == ' ' || c == '.' || c == '_' || c == '-' || c == '(' || c == ')';
+}
+
 char lowerAscii(char c)
 {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+bool completedDownload(std::string_view name)
+{
+    if (name.empty() || name.front() == '.' || name.size() > 246)
+        return false;
+    const auto dot = name.rfind('.');
+    if (dot == name.npos)
+        return false;
+    const auto suffix = name.substr(dot + 1);
+    if (suffix.empty() || suffix.size() > 8 || !std::ranges::all_of(suffix, asciiLetterOrDigit))
+        return false;
+    auto extension = std::string(suffix);
+    std::ranges::transform(extension, extension.begin(), lowerAscii);
+    if (extension != "bin" && MediaExtensions.find("|" + extension + "|") == MediaExtensions.npos)
+        return false;
+    name = name.substr(0, dot);
+    if (name.ends_with(" [1080p]"))
+        name.remove_suffix(8);
+    else if (name.ends_with(" [720p]"))
+        name.remove_suffix(7);
+    const auto idStart = name.rfind(" [");
+    return idStart != name.npos && idStart > 0 && idStart <= 96 && name.ends_with(']') &&
+        std::ranges::all_of(name.substr(0, idStart), fileTitleCharacter) &&
+        safeId(name.substr(idStart + 2, name.size() - idStart - 3));
 }
 
 bool startsWith(std::string_view value, std::string_view prefix)
@@ -53,10 +89,6 @@ std::string_view trim(std::string_view value)
 
 std::string extensionFrom(std::string_view disposition, std::string_view mime)
 {
-    constexpr std::string_view mediaExtensions =
-        "|3gp|aac|ac3|aif|aiff|alac|ape|asf|avi|eac3|flac|flv|m2ts|m4a|m4b|m4v|"
-        "mka|mkv|mov|mp2|mp3|mp4|mpeg|mpg|mts|oga|ogg|ogv|opus|rm|rmvb|ts|"
-        "vob|wav|webm|wma|wmv|wv|";
     for (auto split = disposition.find(';'); split != disposition.npos; split = disposition.find(';')) {
         disposition = trim(disposition.substr(split + 1));
         const bool encoded = startsWith(disposition, "filename*=");
@@ -77,7 +109,7 @@ std::string extensionFrom(std::string_view disposition, std::string_view mime)
             continue;
         auto normalized = std::string(ext);
         std::ranges::transform(normalized, normalized.begin(), lowerAscii);
-        if (mediaExtensions.find("|" + normalized + "|") != mediaExtensions.npos)
+        if (MediaExtensions.find("|" + normalized + "|") != MediaExtensions.npos)
             return "." + normalized;
     }
 
@@ -100,8 +132,7 @@ std::string destination(const Item& item, const std::string& suffix)
     for (unsigned char c : item.name) {
         if (name.size() == 96)
             break;
-        name += asciiLetterOrDigit(c) || c == ' ' || c == '.' || c == '_' || c == '-' ||
-            c == '(' || c == ')' ? static_cast<char>(c) : '_';
+        name += fileTitleCharacter(c) ? static_cast<char>(c) : '_';
     }
     const auto first = name.find_first_not_of(" ._");
     const auto last = name.find_last_not_of(" ._");
@@ -140,9 +171,14 @@ struct Transfer {
     long status = 0;
     std::string disposition;
     std::string mime;
+    bool expectMp4 = false;
 
     bool isMedia() const
     {
+        if (expectMp4) {
+            const auto type = trim(std::string_view(mime).substr(0, mime.find(';')));
+            return type.size() == 9 && startsWith(type, "video/mp4");
+        }
         return !startsWith(mime, "text/html") && !startsWith(mime, "application/json") &&
                (startsWith(trim(disposition), "attachment") ||
                 startsWith(mime, "video/") || startsWith(mime, "audio/"));
@@ -206,11 +242,87 @@ int updateProgress(void* context, curl_off_t total, curl_off_t, curl_off_t, curl
     return progress.cancelled.load() ? 1 : 0;
 }
 
+size_t discardProbe(char*, size_t, size_t, void*) noexcept
+{
+    return 0;
+}
+
+void checkStatus(long status, bool allowRange = false)
+{
+    if (status != 0 && status != 200 && !(allowRange && status == 206)) {
+        Error error("Jellyfin returned HTTP " + std::to_string(status) + " for the download.");
+        error.status = status;
+        throw error;
+    }
+}
+
 } // namespace
 
-std::string download(const Session& session, const Item& item, DownloadProgress& progress)
+std::vector<DownloadFile> downloadedFiles()
 {
-    if (item.folder || !safeId(item.id))
+    std::vector<DownloadFile> files;
+    std::error_code error;
+    const auto folder = fs::symlink_status(DownloadDirectory, error);
+    if (error == std::errc::no_such_file_or_directory || folder.type() == fs::file_type::not_found)
+        return files;
+    if (error || !fs::is_directory(folder))
+        throw Error("Could not read the downloads folder on the SD card.");
+    for (fs::directory_iterator entry(DownloadDirectory, error), end; !error && entry != end; entry.increment(error)) {
+        const auto name = entry->path().filename().string();
+        if (!completedDownload(name))
+            continue;
+        std::error_code fileError;
+        if (!fs::is_regular_file(entry->symlink_status(fileError)) || fileError)
+            continue;
+        const auto size = entry->file_size(fileError);
+        if (!fileError)
+            files.push_back({name, size});
+    }
+    if (error)
+        throw Error("Could not read the downloads folder on the SD card.");
+    std::ranges::sort(files, {}, &DownloadFile::name);
+    return files;
+}
+
+DownloadStorage downloadStorage()
+{
+    DownloadStorage usage;
+    std::error_code error;
+#if defined(__SWITCH__) && !defined(__linux__)
+    const auto space = fs::space("sdmc:/", error);
+#else
+    const auto space = fs::space(fs::exists("sdmc:/", error) ? "sdmc:/" : ".", error);
+#endif
+    if (!error) {
+        usage.capacity = space.capacity;
+        usage.available = space.available;
+    }
+    for (const auto& file : downloadedFiles())
+        usage.downloaded += file.size;
+    return usage;
+}
+
+void deleteDownload(const std::string& name)
+{
+    if (!completedDownload(name))
+        throw Error("Choose a completed download to delete.");
+    std::error_code error;
+    const auto folder = fs::symlink_status(DownloadDirectory, error);
+    if (error == std::errc::no_such_file_or_directory || folder.type() == fs::file_type::not_found)
+        return;
+    if (error || !fs::is_directory(folder))
+        throw Error("Could not read the downloads folder on the SD card.");
+    const auto path = std::string(DownloadDirectory) + "/" + name;
+    const auto file = fs::symlink_status(path, error);
+    if (error == std::errc::no_such_file_or_directory || file.type() == fs::file_type::not_found)
+        return;
+    if (error || !fs::is_regular_file(file) || (::unlink(path.c_str()) != 0 && errno != ENOENT))
+        throw Error("Could not delete the download from the SD card.");
+}
+
+std::string download(const Session& session, const Item& item, DownloadProgress& progress, DownloadQuality quality)
+{
+    if (item.folder || !safeId(item.id) || (quality != DownloadQuality::Original && item.type == "Audio"))
         throw Error("Choose an individual media file to download.");
     if (!safeId(session.token) || !safeId(session.deviceId))
         throw Error("Sign in before downloading media.");
@@ -243,7 +355,7 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
         throw Error("Could not reserve a temporary download file.");
     temporary.created = true;
 
-    const std::string url = base + "/Items/" + item.id + "/Download";
+    const std::string originalUrl = base + "/Items/" + item.id + "/Download";
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl)
         throw Error("Could not initialize the download.");
@@ -257,7 +369,7 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
         throw Error("Could not prepare the download.");
 
     Transfer transfer{progress, fd, 0, 0, {}, {}};
-    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl.get(), CURLOPT_URL, originalUrl.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_PROXY, "");
     curl_easy_setopt(curl.get(), CURLOPT_SSLVERSION, static_cast<long>(CURL_SSLVERSION_TLSv1_2));
@@ -278,20 +390,47 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, readHeader);
     curl_easy_setopt(curl.get(), CURLOPT_HEADERDATA, &transfer);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, writeMedia);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &transfer);
     curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, updateProgress);
     curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, &progress);
 
+    std::string qualitySuffix;
+    std::string videoUrl;
+    if (quality != DownloadQuality::Original) {
+        // Check the item's download permission before requesting a playback transcode.
+        curl_easy_setopt(curl.get(), CURLOPT_RANGE, "0-0");
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, discardProbe);
+        const auto probe = curl_easy_perform(curl.get());
+        if (progress.cancelled.load())
+            throw Error("Download cancelled.");
+        checkStatus(transfer.status, true);
+        if (transfer.status != 200 && transfer.status != 206)
+            throw Error(std::string("Download failed: ") + curl_easy_strerror(probe));
+        if (!transfer.isMedia())
+            throw Error("Jellyfin did not return a media file.");
+        if (probe != CURLE_OK && probe != CURLE_WRITE_ERROR)
+            throw Error(std::string("Download failed: ") + curl_easy_strerror(probe));
+
+        const bool fullHd = quality == DownloadQuality::HD1080;
+        qualitySuffix = fullHd ? " [1080p].mp4" : " [720p].mp4";
+        videoUrl = base + "/Videos/" + item.id + "/stream.mp4"
+            "?VideoCodec=h264&AudioCodec=aac&EnableAutoStreamCopy=false&AllowVideoStreamCopy=false"
+            "&AllowAudioStreamCopy=false&MaxWidth=" +
+            (fullHd ? "1920&MaxHeight=1080&VideoBitRate=6000000" : "1280&MaxHeight=720&VideoBitRate=3000000");
+        progress.total.store(0);
+        transfer.status = 0;
+        transfer.disposition.clear();
+        transfer.mime.clear();
+        transfer.expectMp4 = true;
+        curl_easy_setopt(curl.get(), CURLOPT_RANGE, nullptr);
+        curl_easy_setopt(curl.get(), CURLOPT_URL, videoUrl.c_str());
+    }
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, writeMedia);
     const auto result = curl_easy_perform(curl.get());
     if (progress.cancelled.load())
         throw Error("Download cancelled.");
-    if (transfer.status && transfer.status != 200) {
-        Error error("Jellyfin returned HTTP " + std::to_string(transfer.status) + " for the download.");
-        error.status = transfer.status;
-        throw error;
-    }
+    checkStatus(transfer.status);
     if (transfer.diskFailure)
         throw Error(diskError(transfer.diskFailure));
     if (transfer.status == 200 && !transfer.isMedia())
@@ -312,7 +451,8 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
     if (progress.cancelled.load())
         throw Error("Download cancelled.");
 
-    const auto finalPath = destination(item, extensionFrom(transfer.disposition, transfer.mime));
+    const auto finalPath = destination(item, qualitySuffix.empty() ?
+        extensionFrom(transfer.disposition, transfer.mime) : qualitySuffix);
 #if defined(__SWITCH__) && !defined(__linux__)
     // Horizon's SD rename fails when the destination exists.
     const int published = std::rename(temporary.path.c_str(), finalPath.c_str());

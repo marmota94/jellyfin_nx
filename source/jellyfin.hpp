@@ -39,6 +39,12 @@ struct Item {
     int year = 0;
     int progress = 0;
     bool folder = false;
+    std::string thumbnailTag;
+    std::string backdropTag;
+    int unwatched = -1;
+    int episodeNumber = -1;
+    bool played = false;
+    bool favorite = false;
 };
 
 struct Page {
@@ -51,6 +57,7 @@ struct MediaTrack {
     std::string title;
     std::string language;
     std::string codec;
+    int channels = 0;
 };
 
 struct MediaVersion {
@@ -61,6 +68,17 @@ struct MediaVersion {
     std::uint64_t size = 0;
     std::vector<MediaTrack> audio;
     std::vector<MediaTrack> subtitles;
+    int width = 0;
+    int height = 0;
+    std::string videoRange;
+};
+
+struct Person {
+    std::string id;
+    std::string name;
+    std::string role;
+    std::string type;
+    std::string posterTag;
 };
 
 struct MediaDetails {
@@ -71,6 +89,16 @@ struct MediaDetails {
     std::optional<int> runtimeMinutes;
     std::vector<std::string> cast;
     std::vector<MediaVersion> versions;
+    std::string originalTitle;
+    std::string officialRating;
+    int year = 0;
+    std::optional<double> communityRating;
+    std::string trailerUrl;
+    std::string backdropTag;
+    int unwatched = -1;
+    std::vector<Person> people;
+    bool played = false;
+    bool favorite = false;
 };
 
 struct Shelf {
@@ -83,10 +111,13 @@ struct HomeFeed {
     std::string serverVersion;
     std::string avatar;
     Shelf resume;
+    Shelf nextUp;
     Shelf movies;
     Shelf series;
     Shelf favorites;
 };
+
+enum class Sort { Default, Name, Newest, Year, Rating };
 
 std::string serverUrl(std::string address);
 void checkServer(const std::string& server);
@@ -96,14 +127,20 @@ std::optional<SavedLogin> loadLogin();
 void saveLogin(const Session& session, const std::string& username);
 void forgetLogin();
 Page libraries(const Session& session);
-HomeFeed homeFeed(const Session& session);
+HomeFeed homeFeed(const Session& session, int shelfSize = 5);
 Page children(const Session& session, const std::string& parent, int start, int limit,
-              const std::string& search = {});
+              const std::string& search = {}, Sort sort = Sort::Default);
+Page searchAll(const Session& session, int start, int limit, const std::string& search,
+               Sort sort = Sort::Default);
 MediaDetails mediaDetails(const Session& session, const Item& item);
+void setPlayed(const Session& session, const Item& item, bool played);
+void setFavorite(const Session& session, const Item& item, bool favorite);
+std::optional<Item> themeSong(const Session& session, const Item& item);
 std::string audioStream(const Session& session, const Item& item, const std::atomic<bool>& cancelled);
 std::string lyrics(const Session& session, const Item& item, const std::atomic<bool>* cancelled = nullptr);
 std::string poster(const Session& session, const std::string& itemId, const std::string& tag,
                    const std::atomic<bool>* cancelled = nullptr);
+std::string backdrop(const Session& session, const std::string& itemId, const std::string& tag);
 void signOut(const Session& session);
 
 } // namespace jellyfin

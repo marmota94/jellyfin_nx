@@ -20,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -29,6 +30,7 @@
 #include "poster_gallery.hpp"
 #include "preferences.hpp"
 #include "download.hpp"
+#include "update.hpp"
 
 namespace {
 using namespace aurore;
@@ -119,14 +121,17 @@ bool isVideo(const jellyfin::Item& item)
 
 constexpr std::array languageCodes{"auto", "en-US", "es-419"};
 
-enum class Screen { Login, Home, Browse, Details, Music, Settings, About };
-enum class Operation { Check, SignIn, Libraries, Browse, Details, SignOut };
-enum class SettingsPage { Appearance, Libraries, Account };
+enum class Screen { Login, Home, Browse, Details, Music, Settings, About, Saver };
+enum class Operation { Check, SignIn, Libraries, Browse, Details, ItemAction, ThemeSong, RemoveDownloads, CheckUpdate, StageUpdate, SignOut };
+enum class SettingsPage { Appearance, Dashboard, Libraries, Downloads, Subtitles, Account, Updates };
 
 struct Reply {
     jellyfin::Session session;
     jellyfin::Page page;
     jellyfin::MediaDetails details;
+    std::optional<jellyfin::MediaDetails> series;
+    std::optional<jellyfin::Item> item;
+    std::optional<update::Release> release;
     std::string error;
     long status = 0;
 };
@@ -137,14 +142,20 @@ struct Folder {
     int start = 0;
     int unfilteredStart = 0;
     std::string query;
+    jellyfin::Item owner;
+    jellyfin::Sort sort = jellyfin::Sort::Default;
+    std::optional<jellyfin::MediaDetails> series;
 };
 
 class App {
 public:
-    explicit App(bool networkReady) : networkReady(networkReady)
+    explicit App(bool networkReady, bool canInstallUpdate = false)
+        : networkReady(networkReady), canInstallUpdate(canInstallUpdate)
     {
         applyLanguage();
         applyTheme();
+        if (const char* token = std::getenv("JELLYFIN_NX_GITHUB_TOKEN"))
+            githubToken = token;
         auto* content = new Box(Axis::COLUMN);
         body = new Box(Axis::COLUMN);
         body->setId("jellyfin-screen");
@@ -209,11 +220,14 @@ public:
                 if (homeToken == session.token)
                     dashboardNotice = "app/shelves_failed"_i18n;
             }
-            if (homeToken != session.token && !session.token.empty() && !libraryPage.items.empty())
+            if ((homeToken != session.token || homeSize != preferences.shelfSize) &&
+                !session.token.empty() && !libraryPage.items.empty())
                 loadDashboard();
             if (screen == Screen::Home)
                 dirty = true;
         }
+        tickUpdateCheck();
+        tickScreensaver();
         if (dirty) {
             const auto activities = Application::getActivitiesStack();
             if (!activities.empty() && activities.back()->getContentView() == frame)
@@ -227,6 +241,8 @@ public:
             music->tick();
     }
 
+    const std::optional<update::Release>& stagedUpdate() const { return installUpdate; }
+
     void wait()
     {
         if (downloadJob.valid()) {
@@ -237,6 +253,8 @@ public:
             job.wait();
         if (homeJob.valid())
             homeJob.wait();
+        if (autoUpdateJob.valid())
+            autoUpdateJob.wait();
         posters.wait();
     }
 
@@ -245,6 +263,7 @@ private:
     AppletFrame* frame;
     View* preferred = nullptr;
     const bool networkReady;
+    const bool canInstallUpdate;
     std::string deviceId = makeDeviceId();
     Screen screen = Screen::Login;
     Operation operation = Operation::Check;
@@ -268,10 +287,24 @@ private:
     std::future<jellyfin::HomeFeed> homeJob;
     std::optional<jellyfin::HomeFeed> dashboard;
     std::string homeToken;
+    int homeSize = 5;
     std::string dashboardNotice;
     std::string homeFocus;
     Label* railCaption = nullptr;
     std::string selectedHomeTile;
+    std::string featuredMovie;
+    int appliedBackgroundStyle = -1;
+    int appliedTitleBar = -1;
+    Time saverSince = getCPUTimeUsec();
+    Time saverInput = 0;
+    Time saverFrame = 0;
+    size_t saverIndex = 0;
+    std::set<std::string> selectedDownloads;
+    std::string githubToken;
+    std::future<std::optional<update::Release>> autoUpdateJob;
+    bool automaticUpdateStarted = false;
+    std::optional<update::Release> availableUpdate;
+    std::optional<update::Release> installUpdate;
     jellyfin::Page itemPage;
     jellyfin::Item selected;
     std::optional<jellyfin::MediaDetails> media;
@@ -286,6 +319,7 @@ private:
     std::string restoreItem;
     PosterGallery posters;
     MusicPlayer* music = nullptr;
+    std::optional<jellyfin::Item> themeTrack;
 
     void applyLanguage()
     {
@@ -306,6 +340,11 @@ private:
             (void)Theme::load("name = AMOLED\ninherit = dark\nbackground = #000000\nsurface = #101010\n");
         if (preferences.theme == 3)
             (void)Theme::load("name = Cinema Red\ninherit = dark\nbackground = #101010\nsurface = #1c1c1c\naccent = #ff5263\n");
+        if (preferences.theme == 4)
+            (void)Theme::load("name = Midnight Blue\ninherit = dark\nbackground = #090f26\nsurface = #17213d\naccent = #76c8ff\n");
+        if (preferences.theme == 5)
+            (void)Theme::load("name = Velvet Plum\ninherit = dark\nbackground = #180c1c\nsurface = #2b172f\naccent = #f689bc\n");
+        appliedBackgroundStyle = -1;
         Application::getPlatform()->setThemeVariant(preferences.theme == 1 ? ThemeVariant::LIGHT : ThemeVariant::DARK);
     }
 
@@ -346,22 +385,36 @@ private:
         auto tint = preferences.posterColors && (screen == Screen::Home || screen == Screen::Browse)
             ? posters.focusColor(Application::getCurrentFocus()) : std::nullopt;
         if (!tint) {
-            if (backgroundTint) {
-                body->setBackground(ViewBackground::NONE);
-                body->invalidate();
+            const int style = screen == Screen::Saver ? 0 : preferences.backgroundStyle;
+            const bool animate = style == 2 && !Application::getReduceMotion();
+            if (backgroundTint || appliedBackgroundStyle != style || animate) {
+                if (style == 0) {
+                    body->setBackground(ViewBackground::NONE);
+                } else {
+                    const auto base = Application::getTheme().getColor("aurore/background");
+                    const auto accent = Application::getTheme().getColor("cadran/teal");
+                    const float strength = animate
+                        ? 0.13f + 0.09f * std::sin(static_cast<double>(getCPUTimeUsec()) / 3'000'000.0) : 0.15f;
+                    body->setBackgroundLinearGradient(base, nvgRGBf(std::lerp(base.r, accent.r, strength),
+                        std::lerp(base.g, accent.g, strength), std::lerp(base.b, accent.b, strength)),
+                        ViewBackground::VERTICAL_LINEAR);
+                }
+                Application::requestRedraw();
             }
+            appliedBackgroundStyle = style;
         } else if (!backgroundTint || tint->r != backgroundTint->r || tint->g != backgroundTint->g ||
                    tint->b != backgroundTint->b) {
             auto base = Application::getTheme().getColor("aurore/background");
-            const float strength = preferences.theme == 1 ? 0.12f : 0.19f;
-            body->setBackgroundColor(nvgRGBf(std::lerp(base.r, tint->r, strength),
-                std::lerp(base.g, tint->g, strength), std::lerp(base.b, tint->b, strength)));
-            body->invalidate();
+            constexpr float strength = 0.09f;
+            body->setBackgroundLinearGradient(base, nvgRGBf(std::lerp(base.r, tint->r, strength),
+                std::lerp(base.g, tint->g, strength), std::lerp(base.b, tint->b, strength)),
+                ViewBackground::HORIZONTAL_LINEAR);
+            Application::requestRedraw();
         }
         backgroundTint = tint;
     }
 
-    void startDownload()
+    void startDownload(jellyfin::DownloadQuality quality = jellyfin::DownloadQuality::Original)
     {
         if (downloadJob.valid())
             return;
@@ -369,8 +422,8 @@ private:
         downloadTitle = selected.name;
         downloadNotice.clear();
         try {
-            downloadJob = std::async(std::launch::async, [connection = session, item = selected, progress] {
-                return jellyfin::download(connection, item, *progress);
+            downloadJob = std::async(std::launch::async, [connection = session, item = selected, progress, quality] {
+                return jellyfin::download(connection, item, *progress, quality);
             });
             downloadProgress = std::move(progress);
         } catch (const std::exception&) {
@@ -418,15 +471,16 @@ private:
         if (!networkReady || job.valid())
             return;
         try {
-            job = std::async(std::launch::async, [work = std::move(work)] {
+            job = std::async(std::launch::async, [kind, work = std::move(work)] {
                 Reply reply;
                 try {
                     work(reply);
                 } catch (const jellyfin::Error& error) {
                     reply.error = localizeError(error.what());
                     reply.status = error.status;
-                } catch (const std::exception&) {
-                    reply.error = "app/response_failed"_i18n;
+                } catch (const std::exception& error) {
+                    reply.error = kind == Operation::CheckUpdate || kind == Operation::StageUpdate
+                        ? localizeError(error.what()) : "app/response_failed"_i18n;
                 }
                 return reply;
             });
@@ -455,7 +509,8 @@ private:
         }
         if (!reply.error.empty()) {
             if (reply.status == 401 && (operation == Operation::Libraries || operation == Operation::Browse ||
-                                        operation == Operation::Details)) {
+                                        operation == Operation::Details || operation == Operation::ItemAction ||
+                                        operation == Operation::ThemeSong)) {
                 try {
                     jellyfin::forgetLogin();
                     clearSession("app/session_expired"_i18n);
@@ -496,9 +551,52 @@ private:
                 break;
             case Operation::Browse:
                 itemPage = std::move(reply.page);
+                if (reply.series) {
+                    folders.back().owner.played = reply.series->played;
+                    folders.back().owner.favorite = reply.series->favorite;
+                    folders.back().owner.backdropTag = reply.series->backdropTag;
+                    folders.back().owner.unwatched = reply.series->unwatched;
+                    folders.back().series = std::move(reply.series);
+                }
                 break;
             case Operation::Details:
+                selected.played = reply.details.played;
+                selected.favorite = reply.details.favorite;
                 media = std::move(reply.details);
+                break;
+            case Operation::ItemAction:
+                if (reply.item) {
+                    if (screen == Screen::Details)
+                        selected = *reply.item;
+                    else if (!folders.empty())
+                        folders.back().owner = *reply.item;
+                    if (auto current = std::ranges::find(itemPage.items, reply.item->id, &jellyfin::Item::id);
+                        current != itemPage.items.end())
+                        *current = *reply.item;
+                    loadDashboard();
+                    if (screen == Screen::Browse && folders.back().owner.type == "Series")
+                        loadItems();
+                }
+                break;
+            case Operation::ThemeSong:
+                if (reply.item) {
+                    themeTrack = std::move(reply.item);
+                    screen = Screen::Music;
+                } else {
+                    message = "app/no_theme_song"_i18n;
+                }
+                break;
+            case Operation::RemoveDownloads:
+                selectedDownloads.clear();
+                message = "app/downloads_deleted"_i18n;
+                break;
+            case Operation::CheckUpdate:
+                availableUpdate = std::move(reply.release);
+                message = availableUpdate ? getStr("app/update_available", availableUpdate->version) : "app/update_current"_i18n;
+                break;
+            case Operation::StageUpdate:
+                installUpdate = std::move(reply.release);
+                Application::quit();
                 break;
             case Operation::SignOut:
                 break;
@@ -512,6 +610,9 @@ private:
         session = {};
         settingsPage = SettingsPage::Appearance;
         settingsFocus.clear();
+        selectedDownloads.clear();
+        githubToken.clear();
+        availableUpdate.reset();
         downloadNotice.clear();
         username.clear();
         password.reset();
@@ -524,6 +625,7 @@ private:
         dashboardNotice.clear();
         homeFocus.clear();
         selectedHomeTile.clear();
+        featuredMovie.clear();
         itemPage = {};
         selected = {};
         media.reset();
@@ -599,8 +701,9 @@ private:
         dashboardNotice.clear();
         try {
             homeToken = session.token;
-            homeJob = std::async(std::launch::async, [connection = session] {
-                return jellyfin::homeFeed(connection);
+            homeSize = preferences.shelfSize;
+            homeJob = std::async(std::launch::async, [connection = session, size = homeSize] {
+                return jellyfin::homeFeed(connection, size);
             });
         } catch (const std::exception&) {
             dashboardNotice = "app/shelves_failed"_i18n;
@@ -623,28 +726,44 @@ private:
             clearSession("app/signout_unconfirmed"_i18n);
     }
 
+    int pageLimit() const
+    {
+        const auto& folder = folders.back();
+        return folder.owner.type == "Series" && folder.query.empty() ? 5 : preferences.pageSize;
+    }
+
     void loadItems()
     {
         itemPage = {};
         run(Operation::Browse, folders.back().query.empty() ? "app/loading_titles"_i18n : "app/searching"_i18n,
-            [connection = session, folder = folders.back(), limit = preferences.pageSize](Reply& reply) {
-                reply.page = jellyfin::children(connection, folder.id, folder.start, limit, folder.query);
+            [connection = session, folder = folders.back(), limit = pageLimit()](Reply& reply) {
+                reply.page = folder.id.empty()
+                    ? jellyfin::searchAll(connection, folder.start, limit, folder.query, folder.sort)
+                    : jellyfin::children(connection, folder.id, folder.start, limit, folder.query, folder.sort);
+                if (folder.owner.type == "Series" && !folder.series) {
+                    try {
+                        reply.series = jellyfin::mediaDetails(connection, folder.owner);
+                    } catch (const jellyfin::Error& error) {
+                        if (error.status == 401)
+                            throw;
+                    }
+                }
             });
     }
 
     bool canTurnPage(int direction) const
     {
-        if (screen != Screen::Browse || job.valid())
+        if (screen != Screen::Browse || job.valid() || folders.empty())
             return false;
         const int start = folders.back().start;
-        return direction < 0 ? start > 0 : start + preferences.pageSize < itemPage.total;
+        return direction < 0 ? start > 0 : start + pageLimit() < itemPage.total;
     }
 
     void turnPage(int direction)
     {
         if (!canTurnPage(direction))
             return;
-        folders.back().start = std::max(0, folders.back().start + direction * preferences.pageSize);
+        folders.back().start = std::max(0, folders.back().start + direction * pageLimit());
         restoreItem.clear();
         loadItems();
     }
@@ -658,6 +777,10 @@ private:
             query = query.substr(begin, query.find_last_not_of(" \t\r\n") - begin + 1);
 
         auto& folder = folders.back();
+        if (query.empty() && folder.id.empty()) {
+            back();
+            return;
+        }
         if (query == folder.query)
             return;
         if (folder.query.empty())
@@ -668,10 +791,36 @@ private:
         loadItems();
     }
 
+    void searchDashboard()
+    {
+        Application::getPlatform()->getImeManager()->openForText([this](std::string query) {
+            if (query.find_first_not_of(" \t\r\n") == std::string::npos)
+                return;
+            folders.push_back({.title = "app/search"_i18n});
+            selectedHomeTile = "dashboard-search";
+            screen = Screen::Browse;
+            search(std::move(query));
+        }, "app/search"_i18n, "app/dashboard_search_hint"_i18n, 96);
+    }
+
+    void sortLibrary()
+    {
+        const auto sort = static_cast<int>(folders.back().sort);
+        std::vector<std::string> options{"app/default"_i18n, "app/sort_name"_i18n, "app/sort_newest"_i18n,
+                                         "app/sort_year"_i18n, "app/sort_rating"_i18n};
+        Application::pushActivity(new Activity(new Dropdown("app/sort_by"_i18n, options, [this](int index) {
+            auto& folder = folders.back();
+            folder.sort = static_cast<jellyfin::Sort>(index);
+            folder.start = folder.unfilteredStart = 0;
+            restoreItem.clear();
+            loadItems();
+        }, sort)));
+    }
+
     void openFolder(const jellyfin::Item& item)
     {
         restoreItem.clear();
-        folders.push_back({item.id, item.name});
+        folders.push_back({.id = item.id, .title = item.name, .owner = item});
         screen = Screen::Browse;
         loadItems();
     }
@@ -709,8 +858,13 @@ private:
         if (screen == Screen::Music) {
             if (music)
                 music->stop();
-            screen = Screen::Details;
-            detailsFocus = "play-music";
+            if (themeTrack) {
+                themeTrack.reset();
+                screen = Screen::Browse;
+            } else {
+                screen = Screen::Details;
+                detailsFocus = "play-music";
+            }
         } else if (screen == Screen::Details) {
             if (folders.empty()) {
                 homeFocus = std::exchange(selectedHomeTile, {});
@@ -751,6 +905,24 @@ private:
         if (job.valid() || (networkAction && !networkReady))
             view->setState(ButtonState::DISABLED);
         parent->addView(view);
+        return view;
+    }
+
+    Button* iconButton(Box* parent, const std::string& id, const std::string& title, const char* glyph,
+                       std::function<void()> action, bool primary = false)
+    {
+        auto* view = button(parent, id, title, std::move(action), primary);
+        const int icons = Application::getFont(FONT_MATERIAL_ICONS);
+        if (icons >= 0) {
+            auto* symbol = static_cast<Label*>(view->getView("aurore/button/label"));
+            symbol->setFont(icons);
+            symbol->setFontSize(23);
+            view->setText(glyph);
+            view->setDimensions(48, 48);
+            view->setPadding(0);
+        }
+        view->setAccessibilityLabel(title);
+        view->updateActionHint(BUTTON_A, title);
         return view;
     }
 
@@ -1025,6 +1197,136 @@ private:
             identity->addView(cadran::kit::label("Jellyfin " + dashboard->serverVersion, 14, "cadran/text2"));
     }
 
+    void heroBackdrop(Box* tile, const jellyfin::Item& item, const std::string& id)
+    {
+        posters.addBackdrop(tile, item, id);
+        auto* shade = new Box(Axis::COLUMN);
+        shade->setPositionType(PositionType::ABSOLUTE);
+        shade->setPositionTop(0);
+        shade->setPositionBottom(0);
+        shade->setPositionLeft(0);
+        shade->setPositionRight(0);
+        shade->setCornerRadius(12);
+        shade->setBackgroundLinearGradient(nvgRGBA(9, 13, 25, 250), nvgRGBA(9, 13, 25, 82),
+                                           ViewBackground::HORIZONTAL_LINEAR);
+        tile->addView(shade);
+    }
+
+    void homeMovieCarousel(Box* shelves, const std::vector<jellyfin::Item>& movies)
+    {
+        if (movies.empty())
+            return;
+        auto* carousel = cadran::kit::card(false, false);
+        carousel->setId("home-movie-carousel");
+        carousel->setPadding(10, 14, 12, 14);
+        carousel->setGap(6);
+        shelves->addView(carousel);
+
+        auto active = std::ranges::find(movies, featuredMovie, &jellyfin::Item::id);
+        if (active == movies.end())
+            active = movies.begin();
+        featuredMovie = active->id;
+
+        auto* header = row(carousel);
+        header->setAlignItems(AlignItems::CENTER);
+        auto* headline = cadran::kit::display("app/featured_movies"_i18n, 22);
+        headline->setGrow(1);
+        header->addView(headline);
+        auto* position = label(header, "", 16);
+        position->setId("home-featured-position");
+
+        std::vector<Box*> slides;
+        for (const auto& item : movies) {
+            auto* tile = new Box(Axis::ROW);
+            tile->setId("home-featured-" + item.id);
+            tile->setFocusable(true);
+            tile->setAccessibilityRole(AccessibilityRole::BUTTON);
+            tile->setAccessibilityLabel(item.name);
+            tile->setCornerRadius(12);
+            tile->setHighlightCornerRadius(12);
+            tile->setHideHighlightBackground(true);
+            tile->setClipsToBounds(true);
+            tile->setThemeColor("backgroundColor", "cadran/surf2");
+            tile->setAlignItems(AlignItems::CENTER);
+            tile->setPadding(12);
+            tile->setGap(18);
+            tile->setVisibility(item.id == featuredMovie ? Visibility::VISIBLE : Visibility::GONE);
+            carousel->addView(tile);
+            slides.push_back(tile);
+
+            const bool cinematic = preferences.dashboardStyle == 1;
+            if (cinematic) {
+                tile->setHeight(246);
+                heroBackdrop(tile, item, "featured-backdrop-" + item.id);
+            }
+            posters.addArtwork(tile, item, cinematic ? 126 : 104, cinematic ? 186 : 151,
+                               "featured-poster-" + item.id, tile);
+            auto* copy = new Box(Axis::COLUMN);
+            copy->setWidth(0);
+            copy->setGrow(1);
+            copy->setGap(5);
+            tile->addView(copy);
+            const auto text = [copy, cinematic](const std::string& value, float size, bool title) {
+                auto* view = title ? cadran::kit::display(value, size) : cadran::kit::label(value, size, "cadran/text2");
+                if (cinematic)
+                    view->setTextColor(title ? nvgRGB(255, 255, 255) : nvgRGB(224, 230, 240));
+                copy->addView(view);
+                return view;
+            };
+            if (item.year)
+                text(std::to_string(item.year), 16, false);
+            text(item.name, cinematic ? 32 : 27, true)->setSingleLine(true);
+            if (!item.overview.empty()) {
+                auto* summary = text(item.overview, 18, false);
+                summary->setMaxHeight(51);
+                summary->setClipsToBounds(true);
+            }
+            text("app/view_details"_i18n, 16, false);
+            tile->addGestureRecognizer(new TapGestureRecognizer(tile));
+            tile->registerClickAction([this, item, tile](View*) {
+                if (!job.valid()) {
+                    selectedHomeTile = tile->getId();
+                    openTitle(item);
+                }
+                return true;
+            });
+        }
+
+        const auto displayPosition = [position, count = slides.size()](size_t index) {
+            position->setText(std::to_string(index + 1) + " / " + std::to_string(count));
+            position->setAccessibilityLabel(getStr("app/featured_position", index + 1, count));
+        };
+        const size_t activeIndex = active - movies.begin();
+        displayPosition(activeIndex);
+        if (slides.size() < 2)
+            return;
+        const auto move = [this, slides, displayPosition](int delta) {
+            if (job.valid())
+                return false;
+            const auto previous = std::ranges::find_if(slides, [](View* view) {
+                return view->getVisibility() == Visibility::VISIBLE;
+            });
+            const int index = static_cast<int>(previous - slides.begin());
+            const int count = static_cast<int>(slides.size());
+            const int next = (index + count + delta) % count;
+            slides[index]->setVisibility(Visibility::GONE);
+            slides[next]->setVisibility(Visibility::VISIBLE);
+            featuredMovie = slides[next]->getId().substr(sizeof("home-featured-") - 1);
+            displayPosition(next);
+            Application::giveFocus(slides[next]);
+            return true;
+        };
+        auto* prev = button(header, "home-featured-prev", "‹", [move] { move(-1); });
+        auto* next = button(header, "home-featured-next", "›", [move] { move(1); });
+        prev->setAccessibilityLabel("app/featured_previous"_i18n);
+        next->setAccessibilityLabel("app/featured_next"_i18n);
+        for (size_t i = 0; i < slides.size(); ++i) {
+            slides[i]->registerAction("", BUTTON_NAV_RIGHT, [move](View*) { return move(1); }, true);
+            if (i > 0)
+                slides[i]->registerAction("", BUTTON_NAV_LEFT, [move](View*) { return move(-1); }, true);
+        }
+    }
+
     void homeScreen()
     {
         auto* layout = row(body);
@@ -1113,7 +1415,9 @@ private:
             railCaption->setSingleLine(true);
             heading->addView(railCaption);
         }
-        button(heading, "refresh", loadFailed ? "app/retry"_i18n : "app/refresh"_i18n, [this] { loadLibraries(); });
+        auto* actions = row(heading);
+        iconButton(actions, "dashboard-search", "app/search"_i18n, "\uE8B6", [this] { searchDashboard(); });
+        iconButton(actions, "refresh", loadFailed ? "app/retry"_i18n : "app/refresh"_i18n, "\uE5D5", [this] { loadLibraries(); });
 
         if (!saveWarning.empty())
             label(dashboardPane, saveWarning, 17);
@@ -1121,6 +1425,8 @@ private:
             label(dashboardPane, message, 17);
         if (!dashboardNotice.empty())
             label(dashboardPane, dashboardNotice, 17);
+        if (availableUpdate && preferences.automaticUpdates)
+            label(dashboardPane, getStr("app/update_available", availableUpdate->version), 17);
         if (!dashboard) {
             if (homeJob.valid())
                 label(dashboardPane, "app/loading_shelves"_i18n, 17);
@@ -1133,11 +1439,18 @@ private:
             shelves->setPadding(8, 8, 16, 8);
             shelves->setGap(24);
             posters.setViewport(static_cast<ScrollingFrame*>(shelves->getParent()), true);
-            homeShelf(shelves, "resume", "app/continue_watching"_i18n, "app/continue_empty"_i18n, dashboard->resume);
-            homeShelf(shelves, "recent-movies", "app/recent_movies"_i18n, "app/recent_movies_empty"_i18n, dashboard->movies);
-            homeShelf(shelves, "recent-series", "app/recent_series"_i18n, "app/recent_series_empty"_i18n, dashboard->series);
-            if (!dashboard->favorites.items.empty() || dashboard->favorites.unavailable)
-                homeShelf(shelves, "favorites", "app/favorites"_i18n, "", dashboard->favorites);
+            if (preferences.dashboardSections & 1)
+                homeMovieCarousel(shelves, dashboard->movies.items);
+            if (preferences.dashboardSections & 2)
+                homeShelf(shelves, "resume", "app/continue_watching"_i18n, "app/continue_empty"_i18n, dashboard->resume);
+            if (preferences.dashboardSections & 4)
+                homeShelf(shelves, "next-up", "app/next_up"_i18n, "app/next_up_empty"_i18n, dashboard->nextUp);
+            if (preferences.dashboardSections & 8) {
+                homeShelf(shelves, "recent-movies", "app/recent_movies"_i18n, "app/recent_movies_empty"_i18n, dashboard->movies);
+                homeShelf(shelves, "recent-series", "app/recent_series"_i18n, "app/recent_series_empty"_i18n, dashboard->series);
+            }
+            if (preferences.dashboardSections == 0)
+                label(shelves, "app/dashboard_empty"_i18n, 18);
         }
 
         if (!homeFocus.empty()) {
@@ -1145,6 +1458,173 @@ private:
                 preferred = restored;
             homeFocus.clear();
         }
+    }
+
+    void itemAction(const jellyfin::Item& item, bool favorite)
+    {
+        run(Operation::ItemAction, "app/updating_title"_i18n, [connection = session, item, favorite](Reply& reply) {
+            auto updated = item;
+            if (favorite) {
+                jellyfin::setFavorite(connection, item, !item.favorite);
+                updated.favorite = !item.favorite;
+            } else {
+                jellyfin::setPlayed(connection, item, !item.played);
+                updated.played = !item.played;
+                updated.unwatched = -1;
+            }
+            reply.item = std::move(updated);
+        });
+    }
+
+    void titleActions(Box* actions, const jellyfin::Item& item, const jellyfin::MediaDetails* info)
+    {
+        if (info && info->trailerUrl.starts_with("https://")) {
+            iconButton(actions, "trailer", "app/trailer"_i18n, "\uE02C", [url = info->trailerUrl] {
+                auto* panel = new Box(Axis::COLUMN);
+                panel->setAlignItems(AlignItems::CENTER);
+                panel->setJustifyContent(JustifyContent::CENTER);
+                panel->addView(cadran::kit::qr(url, 250, "app/trailer"_i18n, "app/trailer_scan"_i18n, 430));
+                auto* page = new AppletFrame(panel);
+                page->setTitle("app/trailer"_i18n);
+                page->registerAction("app/back"_i18n, BUTTON_B, [](View*) {
+                    Application::popActivity();
+                    return true;
+                });
+                Application::pushActivity(new Activity(page));
+            });
+        }
+        iconButton(actions, "watched", item.played ? "app/mark_unwatched"_i18n : "app/mark_watched"_i18n,
+                   "\uE876", [this, item] { itemAction(item, false); }, item.played);
+        iconButton(actions, "favorite", item.favorite ? "app/remove_favorite"_i18n : "app/add_favorite"_i18n,
+                   item.favorite ? "\uE87D" : "\uE87E", [this, item] { itemAction(item, true); });
+    }
+
+    void peoplePanel(Box* list, const jellyfin::MediaDetails& details, bool actors)
+    {
+        Box* people = nullptr;
+        int count = 0;
+        for (const auto& person : details.people) {
+            const bool cast = person.type == "Actor" || person.type == "GuestStar";
+            if (cast != actors)
+                continue;
+            if (count == 0)
+                list->addView(cadran::kit::display(actors ? "app/cast"_i18n : "app/crew"_i18n, 22));
+            if (count % 7 == 0)
+                people = row(list);
+            auto* entry = new Box(Axis::COLUMN);
+            entry->setWidth(128);
+            entry->setGap(4);
+            people->addView(entry);
+            if (count < 14) {
+                jellyfin::Item portrait;
+                portrait.id = person.id;
+                portrait.posterTag = person.posterTag;
+                posters.addArtwork(entry, portrait, 110, 118, "person-" + person.id);
+            }
+            entry->addView(cadran::kit::label(person.name, 16));
+            if (!person.role.empty() || !cast)
+                entry->addView(cadran::kit::label(person.role.empty() ? person.type : person.role, 14, "cadran/text2"));
+            ++count;
+        }
+    }
+
+    void seriesHeader(Box* list, const Folder& folder)
+    {
+        auto* hero = cadran::kit::top_card(false);
+        hero->setClipsToBounds(true);
+        hero->setGap(10);
+        list->addView(hero);
+        heroBackdrop(hero, folder.owner, "series-backdrop");
+        auto* feature = row(hero);
+        feature->setAlignItems(AlignItems::CENTER);
+        posters.addArtwork(feature, folder.owner, 126, 182, "series-poster");
+        auto* text = new Box(Axis::COLUMN);
+        text->setGrow(1);
+        text->setWidth(0);
+        text->setGap(8);
+        feature->addView(text);
+        auto* title = cadran::kit::display(folder.title, 36);
+        title->setTextColor(nvgRGB(255, 255, 255));
+        text->addView(title);
+        if (folder.series)
+            text->addView(seriesMetadata(*folder.series, folder.owner));
+        const auto& synopsis = folder.series && !folder.series->overview.empty() ? folder.series->overview : folder.owner.overview;
+        if (!synopsis.empty()) {
+            auto* description = label(text, synopsis, 18);
+            description->setTextColor(nvgRGB(222, 231, 245));
+            description->setMaxHeight(82);
+            description->setClipsToBounds(true);
+        }
+        auto* actions = row(list);
+        titleActions(actions, folder.owner, folder.series ? &*folder.series : nullptr);
+        iconButton(actions, "theme-song", "app/theme_song"_i18n, "\uE405", [this, item = folder.owner] {
+            run(Operation::ThemeSong, "app/loading_theme_song"_i18n, [connection = session, item](Reply& reply) {
+                reply.item = jellyfin::themeSong(connection, item);
+            });
+        });
+        list->addView(cadran::kit::display("app/seasons"_i18n, 24));
+    }
+
+    Label* seriesMetadata(const jellyfin::MediaDetails& info, const jellyfin::Item& item)
+    {
+        auto* view = new Label();
+        view->setFontSize(17);
+        std::string metadata;
+        const auto append = [&metadata](const std::string& value) {
+            if (!value.empty())
+                metadata += (metadata.empty() ? "" : " · ") + value;
+        };
+        if (const int year = info.year ? info.year : item.year)
+            append(std::to_string(year));
+        append(info.officialRating);
+        if (info.communityRating)
+            append(getStr("app/community_rating", *info.communityRating));
+        if (item.unwatched >= 0)
+            append(getStr("app/unwatched_count", item.unwatched));
+        view->setText(metadata);
+        view->setTextColor(nvgRGB(222, 231, 245));
+        return view;
+    }
+
+    Box* episodeRow(Box* list, const jellyfin::Item& item)
+    {
+        auto* entry = cadran::kit::card(true, false);
+        entry->setAxis(Axis::ROW);
+        entry->setId("item-" + item.id);
+        entry->setHeight(110);
+        entry->setPadding(10, 12, 10, 12);
+        entry->setGap(14);
+        entry->setAlignItems(AlignItems::CENTER);
+        const auto seen = item.played ? "app/watched"_i18n : "app/unwatched"_i18n;
+        entry->setAccessibilityLabel(item.name + ", " + seen);
+        entry->addGestureRecognizer(new TapGestureRecognizer(entry));
+        entry->registerClickAction([this, item](View*) {
+            if (!job.valid())
+                openTitle(item);
+            return true;
+        });
+        list->addView(entry);
+        auto thumbnail = item;
+        if (!item.thumbnailTag.empty()) {
+            thumbnail.posterId = item.id;
+            thumbnail.posterTag = item.thumbnailTag;
+        }
+        posters.addArtwork(entry, thumbnail, 152, 86, "episode-thumbnail-" + item.id, entry);
+        auto* copy = new Box(Axis::COLUMN);
+        copy->setWidth(0);
+        copy->setGrow(1);
+        copy->setGap(4);
+        entry->addView(copy);
+        const auto title = item.episodeNumber >= 0 ? getStr("app/episode_title", item.episodeNumber, item.name) : item.name;
+        label(copy, title, 20)->setSingleLine(true);
+        if (!item.overview.empty()) {
+            auto* synopsis = cadran::kit::label(item.overview, 17, "cadran/text2");
+            synopsis->setMaxHeight(48);
+            synopsis->setClipsToBounds(true);
+            copy->addView(synopsis);
+        }
+        entry->addView(cadran::kit::pill(seen, item.played ? "cadran/teal" : "cadran/text3"));
+        return entry;
     }
 
     void browseScreen()
@@ -1156,70 +1636,98 @@ private:
                 path += "  ›  " + folders[i].title;
             label(body, path, 16)->setSingleLine(true);
         }
-        label(body, folder.title, 34)->setSingleLine(true);
-        auto* actions = row(body);
-        button(actions, "back", "app/back"_i18n, [this] { back(); });
-        auto* searchButton = button(actions, "search", folder.query.empty() ? "app/search"_i18n : "app/edit_search"_i18n, [this] {
+        const bool series = folder.owner.type == "Series" && folder.query.empty();
+        const bool season = folder.owner.type == "Season" && folder.query.empty();
+        const bool movies = folder.owner.collection == "movies";
+        auto* header = row(body);
+        header->setAlignItems(AlignItems::CENTER);
+        if (!series) {
+            auto* title = cadran::kit::display(folder.title, 29);
+            title->setGrow(1);
+            title->setShrink(1);
+            title->setSingleLine(true);
+            header->addView(title);
+        }
+        auto* actions = series ? header : row(header);
+        auto* searchButton = iconButton(actions, "search", folder.query.empty() ? "app/search"_i18n : "app/edit_search"_i18n,
+                                        "\uE8B6", [this] {
             Application::getPlatform()->getImeManager()->openForText([this](std::string query) {
                 search(std::move(query));
             }, getStr("app/search_folder", folders.back().title), "app/search_hint"_i18n,
             96, folders.back().query);
         });
+        iconButton(actions, "sort", "app/sort_by"_i18n, "\uE164", [this] { sortLibrary(); });
         if (!folder.query.empty())
-            button(actions, "clear-search", "app/clear_search"_i18n, [this] { search({}); });
+            iconButton(actions, "clear-search", "app/clear_search"_i18n, "\uE14C", [this] { search({}); });
         if (loadFailed)
-            preferred = button(actions, "retry", "app/retry"_i18n, [this] { loadItems(); }, true);
+            preferred = iconButton(actions, "retry", "app/retry"_i18n, "\uE5D5", [this] { loadItems(); }, true);
         if (canTurnPage(-1))
-            button(actions, "previous", "app/nav_previous"_i18n, [this] { turnPage(-1); });
+            iconButton(actions, "previous", "app/previous_page"_i18n, "\uE5CB", [this] { turnPage(-1); });
         if (canTurnPage(1))
-            button(actions, "next", "app/nav_next"_i18n, [this] { turnPage(1); });
+            iconButton(actions, "next", "app/next_page"_i18n, "\uE5CC", [this] { turnPage(1); });
         if (!folder.query.empty())
             label(body, getStr("app/search_results", folder.query), 18)->setSingleLine(true);
         if (!message.empty())
             label(body, message);
-        if (itemPage.items.empty()) {
-            if (!job.valid() && !loadFailed) {
-                label(body, folder.query.empty() ? "app/empty_page"_i18n : "app/no_matches"_i18n);
-                preferred = searchButton;
-            }
-            return;
-        }
-
-        label(body, getStr("app/item_range", folder.start + 1,
-                    folder.start + static_cast<int>(itemPage.items.size()), itemPage.total), 18);
         auto* list = scroll(body);
         list->setGap(PosterGallery::Gap);
-        posters.setViewport(static_cast<ScrollingFrame*>(list->getParent()));
-        Box* posterRow = nullptr;
-        for (size_t i = 0; i < itemPage.items.size(); ++i) {
-            if (i % PosterGallery::Columns == 0)
-                posterRow = row(list);
-            const auto& item = itemPage.items[i];
-            const auto kind = itemKind(item);
-            const auto detail = item.year ? kind + "  ·  " + std::to_string(item.year) : kind;
-            auto* view = posters.add(posterRow, item, detail, [this, item](View*) {
-                if (!job.valid())
-                    openTitle(item);
-                return true;
-            });
-            if (!preferred || item.id == restoreItem)
-                preferred = view;
+        const int columns = movies ? 7 : PosterGallery::Columns;
+        posters.setViewport(static_cast<ScrollingFrame*>(list->getParent()), series, season ? 1 : columns,
+                            season ? 124 : movies ? 280 : 306);
+        if (series)
+            seriesHeader(list, folder);
+        if (itemPage.items.empty()) {
+            if (!job.valid() && !loadFailed) {
+                label(list, folder.query.empty() ? "app/empty_page"_i18n : "app/no_matches"_i18n);
+                preferred = searchButton;
+            }
+        } else {
+            label(list, getStr("app/item_range", folder.start + 1,
+                        folder.start + static_cast<int>(itemPage.items.size()), itemPage.total), 16);
+            Box* posterRow = nullptr;
+            for (size_t i = 0; i < itemPage.items.size(); ++i) {
+                const auto& item = itemPage.items[i];
+                View* view;
+                if (season) {
+                    view = episodeRow(list, item);
+                } else {
+                    if (i % columns == 0)
+                        posterRow = row(list);
+                    const auto kind = itemKind(item);
+                    const auto detail = item.year ? kind + "  ·  " + std::to_string(item.year) : kind;
+                    view = posters.add(posterRow, item, detail, [this, item](View*) {
+                        if (!job.valid())
+                            openTitle(item);
+                        return true;
+                    }, false, movies);
+                }
+                if (!preferred || item.id == restoreItem)
+                    preferred = view;
+            }
         }
-        restoreItem.clear();
+        if (series && folder.series) {
+            peoplePanel(list, *folder.series, true);
+            peoplePanel(list, *folder.series, false);
+        }
+        if (series && restoreItem.empty())
+            preferred = searchButton;
+        if (!itemPage.items.empty() || !job.valid())
+            restoreItem.clear();
     }
 
     void detailsScreen()
     {
         const bool video = isVideo(selected);
-        const bool audio = selected.type == "app/audio"_i18n;
-        const auto year = selected.year ? " · " + std::to_string(selected.year) : "";
+        const bool audio = selected.type == "Audio";
+        const auto releaseYear = selected.year ? selected.year : media ? media->year : 0;
+        const auto year = releaseYear ? " · " + std::to_string(releaseYear) : "";
         if (!video) {
             label(body, selected.name, 34)->setSingleLine(true);
             label(body, itemKind(selected) + year);
-            auto* actions = row(body);
-            preferred = button(actions, "back", folders.empty() ? "app/back_home"_i18n : "app/back_titles"_i18n, [this] { back(); });
             if (audio) {
-                preferred = button(actions, "play-music", "app/play"_i18n, [this] { screen = Screen::Music; dirty = true; }, true);
+                auto* actions = row(body);
+                preferred = iconButton(actions, "play-music", "app/play"_i18n, "\uE037",
+                                       [this] { screen = Screen::Music; dirty = true; }, true);
                 downloadButton(actions);
             }
             auto* list = scroll(body, ScrollingBehavior::NATURAL);
@@ -1235,9 +1743,18 @@ private:
 
     void downloadButton(Box* actions)
     {
-        auto* download = button(actions, "download", "app/download_original"_i18n, [this] {
+        const bool video = isVideo(selected);
+        auto* download = iconButton(actions, "download", video ? "app/download"_i18n : "app/download_original"_i18n,
+                                    "\uE2C4", [this, video] {
             detailsFocus = "download";
-            startDownload();
+            if (!video) {
+                startDownload();
+                return;
+            }
+            std::vector<std::string> qualities{"app/download_original"_i18n, "app/download_1080"_i18n, "app/download_720"_i18n};
+            Application::pushActivity(new Activity(new Dropdown("app/download_quality"_i18n, qualities, [this](int index) {
+                startDownload(static_cast<jellyfin::DownloadQuality>(index));
+            })));
         });
         if (downloadJob.valid())
             download->setState(ButtonState::DISABLED);
@@ -1273,6 +1790,14 @@ private:
         title->setShrinkToFit(true);
         title->setShrinkToFitMin(28);
         info->addView(title);
+        if (media && !media->originalTitle.empty() && media->originalTitle != selected.name)
+            info->addView(cadran::kit::label(media->originalTitle, 18, "cadran/text2"));
+        if (media && (!media->officialRating.empty() || media->communityRating)) {
+            auto rating = media->officialRating;
+            if (media->communityRating)
+                rating += (rating.empty() ? "" : " · ") + getStr("app/community_rating", *media->communityRating);
+            info->addView(cadran::kit::label(rating, 17, "cadran/text2"));
+        }
         if (selected.type == "Episode") {
             auto series = media && !media->seriesName.empty() ? media->seriesName : selected.seriesName;
             if (media && (media->seasonNumber || media->episodeNumber)) {
@@ -1288,13 +1813,15 @@ private:
         }
         auto* actions = row(info);
         actions->setMarginTop(8);
-        button(actions, "back", "app/back"_i18n, [this] { back(); });
         downloadButton(actions);
         if (media && !media->versions.empty()) {
             const auto& version = media->versions[mediaVersion];
             trackChoice(actions, "audio-language", "app/audio"_i18n, version.audio, preferences.audio, false);
             trackChoice(actions, "subtitle-language", "app/subtitles"_i18n, version.subtitles, preferences.subtitles, true);
         }
+
+        if (media)
+            titleActions(actions, selected, &*media);
 
         auto* tabs = row(body);
         const auto tab = [this, tabs](const char* id, const std::string& text, bool showMedia) {
@@ -1338,6 +1865,8 @@ private:
                 for (const auto& actor : media->cast)
                     cast->addView(cadran::kit::label(actor, 18, "cadran/text2"));
             }
+            if (media)
+                peoplePanel(list, *media, false);
         }
         if (!message.empty()) {
             list->addView(cadran::kit::label(message, 18, "cadran/text2"));
@@ -1384,6 +1913,10 @@ private:
         metric("app/video_codec"_i18n, version.videoCodec);
         metric("app/container"_i18n, version.container);
         metric("app/file_size"_i18n, version.size ? fileSize(version.size) : "");
+        if (version.width > 0 && version.height > 0)
+            metric("app/resolution"_i18n, std::to_string(version.width) + " × " + std::to_string(version.height));
+        if (!version.videoRange.empty())
+            metric("app/dynamic_range"_i18n, version.videoRange);
         trackList(panel(), "app/audio"_i18n, version.audio);
         trackList(panel(), "app/subtitles"_i18n, version.subtitles);
     }
@@ -1429,8 +1962,8 @@ private:
         }
         const int current = std::find(languages.begin(), languages.end(), preference) - languages.begin();
         const std::string heading = subtitles ? "app/preferred_subtitles"_i18n : "app/preferred_audio"_i18n;
-        auto* view = button(actions, id, title + " · " + (current == 0 ? "app/default"_i18n : options[current]),
-            [this, id, heading, &preference, options, current, languages] {
+        auto* view = iconButton(actions, id, title + " · " + (current == 0 ? "app/default"_i18n : options[current]),
+            subtitles ? "\uE048" : "\uE050", [this, id, heading, &preference, options, current, languages] {
                 auto* picker = new Dropdown(heading, options, [this, id, &preference, languages](int index) {
                     preference = languages[index];
                     detailsFocus = id;
@@ -1456,6 +1989,9 @@ private:
             auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
             if (!track.codec.empty())
                 description += " · " + track.codec;
+            if (track.channels > 0)
+                description += " · " + (track.channels == 6 ? "5.1" : track.channels == 8 ? "7.1" :
+                    getStr("app/audio_channels", track.channels));
             list->addView(cadran::kit::label(description, 17, "cadran/text2"));
         }
     }
@@ -1479,6 +2015,240 @@ private:
         card->addView(view);
     }
 
+    void dashboardSettings(Box* card)
+    {
+        choice(card, "dashboard-style", "app/dashboard_style"_i18n,
+               {"app/dashboard_classic"_i18n, "app/dashboard_cinematic"_i18n}, preferences.dashboardStyle, [this](int index) {
+            preferences.dashboardStyle = index;
+            settingsFocus = "dashboard-style";
+            savePreferences();
+            dirty = true;
+        });
+        choice(card, "dashboard-items", "app/dashboard_items"_i18n, {"3", "4", "5"}, preferences.shelfSize - 3, [this](int index) {
+            preferences.shelfSize = index + 3;
+            settingsFocus = "dashboard-items";
+            savePreferences();
+            loadDashboard();
+            dirty = true;
+        });
+        const auto visibility = [this, card](const char* id, const std::string& title, int flag) {
+            auto* view = new BooleanCell();
+            view->setId(id);
+            view->init(title, (preferences.dashboardSections & flag) != 0, [this, flag, id](bool visible) {
+                if (visible)
+                    preferences.dashboardSections |= flag;
+                else
+                    preferences.dashboardSections &= ~flag;
+                settingsFocus = id;
+                savePreferences();
+                dirty = !message.empty();
+            });
+            view->addGestureRecognizer(new TapGestureRecognizer(view));
+            cadran::List::row(view);
+            card->addView(view);
+        };
+        visibility("show-carousel", "app/featured_movies"_i18n, 1);
+        visibility("show-resume", "app/continue_watching"_i18n, 2);
+        visibility("show-next-up", "app/next_up"_i18n, 4);
+        visibility("show-latest", "app/dashboard_latest"_i18n, 8);
+    }
+
+    void downloadsSettings(Box* list)
+    {
+        try {
+            const auto storage = jellyfin::downloadStorage();
+            auto files = jellyfin::downloadedFiles();
+            std::erase_if(selectedDownloads, [&](const auto& name) {
+                return std::ranges::find(files, name, &jellyfin::DownloadFile::name) == files.end();
+            });
+            list->addView(cadran::kit::display(getStr("app/downloads_size", fileSize(storage.downloaded)), 23));
+            if (storage.capacity) {
+                auto* bar = new cadran::kit::Bar();
+                const auto ratio = double(storage.downloaded) / double(storage.capacity);
+                bar->set(static_cast<float>(std::clamp(ratio, 0.0, 1.0)));
+                bar->setAccessibilityLabel(getStr("app/downloads_size", fileSize(storage.downloaded)));
+                list->addView(bar);
+                list->addView(cadran::kit::label(getStr("app/downloads_available", fileSize(storage.available),
+                                                       fileSize(storage.capacity)), 17, "cadran/text2"));
+            }
+            if (files.empty()) {
+                list->addView(cadran::kit::label("app/downloads_empty"_i18n, 18, "cadran/text2"));
+                return;
+            }
+            auto* actions = row(list);
+            auto* remove = button(actions, "delete-downloads", "app/downloads_delete"_i18n, [this] {
+                const auto names = selectedDownloads;
+                auto* dialog = new Dialog(getStr("app/downloads_confirm", names.size()));
+                dialog->addButton("app/cancel"_i18n, [] {});
+                dialog->addButton("app/delete"_i18n, [this, names] {
+                    run(Operation::RemoveDownloads, "app/downloads_deleting"_i18n, [names](Reply&) {
+                        for (const auto& name : names)
+                            jellyfin::deleteDownload(name);
+                    });
+                });
+                dialog->open();
+            });
+            if (selectedDownloads.empty() || job.valid())
+                remove->setState(ButtonState::DISABLED);
+            for (const auto& file : files) {
+                auto* view = new BooleanCell();
+                view->setId("download-file-" + file.name);
+                view->init(file.name + " · " + fileSize(file.size), selectedDownloads.contains(file.name),
+                    [this, name = file.name, remove](bool select) {
+                        if (select)
+                            selectedDownloads.insert(name);
+                        else
+                            selectedDownloads.erase(name);
+                        remove->setState(selectedDownloads.empty() ? ButtonState::DISABLED : ButtonState::ENABLED);
+                    });
+                view->title->setSingleLine(true);
+                view->addGestureRecognizer(new TapGestureRecognizer(view));
+                cadran::List::row(view, "file");
+                view->setActionsAvailable(!job.valid());
+                list->addView(view);
+            }
+        } catch (const std::exception& error) {
+            list->addView(cadran::kit::label(localizeError(error.what()), 18, "cadran/text2"));
+        }
+    }
+
+    void subtitleSettings(Box* card)
+    {
+        constexpr std::array sizes{20, 30, 40, 48};
+        const auto index = std::ranges::find(sizes, preferences.subtitleSize) - sizes.begin();
+        choice(card, "subtitle-size", "app/subtitle_size"_i18n, {"20", "30", "40", "48"},
+               index == int(sizes.size()) ? 1 : index, [this, sizes](int value) {
+            preferences.subtitleSize = sizes[value];
+            settingsFocus = "subtitle-size";
+            savePreferences();
+            dirty = true;
+        });
+        choice(card, "subtitle-background", "app/subtitle_background"_i18n, {"0%", "25%", "50%", "75%", "100%"},
+               preferences.subtitleBackground / 25, [this](int value) {
+            preferences.subtitleBackground = value * 25;
+            settingsFocus = "subtitle-background";
+            savePreferences();
+            dirty = true;
+        });
+        auto* preview = new Box(Axis::COLUMN);
+        preview->setPadding(16);
+        preview->setBackgroundLinearGradient(nvgRGB(26, 42, 69), nvgRGB(75, 97, 134), ViewBackground::HORIZONTAL_LINEAR);
+        auto* background = new Box(Axis::COLUMN);
+        background->setPadding(8);
+        background->setBackgroundColor(nvgRGBA(0, 0, 0, preferences.subtitleBackground * 255 / 100));
+        preview->addView(background);
+        auto* text = label(background, "app/subtitle_preview"_i18n, preferences.subtitleSize);
+        text->setTextColor(nvgRGB(255, 255, 255));
+        card->addView(preview);
+    }
+
+    void tickUpdateCheck()
+    {
+        if (autoUpdateJob.valid()) {
+            if (autoUpdateJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            try {
+                if (auto newer = autoUpdateJob.get(); newer && !availableUpdate && preferences.automaticUpdates) {
+                    availableUpdate = std::move(newer);
+                    if (screen == Screen::Home || (screen == Screen::Settings && settingsPage == SettingsPage::Updates)) {
+                        preserveFocus();
+                        dirty = true;
+                    }
+                }
+            } catch (const std::exception&) {
+                // A private release can be checked manually after supplying a token.
+            }
+        }
+        if (!preferences.automaticUpdates || automaticUpdateStarted || !networkReady)
+            return;
+        automaticUpdateStarted = true;
+        try {
+            autoUpdateJob = std::async(std::launch::async, [token = githubToken] {
+                return update::check(AppVersion, token);
+            });
+        } catch (const std::system_error&) {
+            // The Settings action still allows a manual check.
+        }
+    }
+
+    void updateSettings(Box* card)
+    {
+        settingsToggle(card, "automatic-updates", "app/automatic_updates"_i18n, preferences.automaticUpdates);
+        card->addView(cadran::kit::label("app/update_private"_i18n, 18, "cadran/text2"));
+        auto* actions = row(card);
+        const auto check = [this] {
+            settingsFocus = "update-check";
+            run(Operation::CheckUpdate, "app/checking_update"_i18n, [token = githubToken](Reply& reply) {
+                reply.release = update::check(AppVersion, token);
+            });
+        };
+        button(actions, "update-check", "app/check_update"_i18n, check);
+        button(actions, "update-token", "app/update_token"_i18n, [this, check] {
+            Application::getPlatform()->getImeManager()->openForPassword([this, check](std::string token) {
+                githubToken = std::move(token);
+                if (!githubToken.empty())
+                    check();
+            }, "app/update_token"_i18n, "app/update_token_hint"_i18n, 256);
+        });
+        if (availableUpdate && !canInstallUpdate)
+            card->addView(cadran::kit::label("app/update_path"_i18n, 18, "cadran/text2"));
+        if (availableUpdate && canInstallUpdate) {
+            button(card, "install-update", getStr("app/install_update", availableUpdate->version), [this] {
+                auto* confirm = new Dialog("app/update_confirm"_i18n);
+                confirm->addButton("app/cancel"_i18n, [] {});
+                confirm->addButton("app/install"_i18n, [this] {
+                    run(Operation::StageUpdate, "app/update_downloading"_i18n,
+                        [release = *availableUpdate, token = githubToken](Reply& reply) {
+                            update::stage(release, token);
+                            reply.release = release;
+                        });
+                });
+                confirm->open();
+            });
+        }
+    }
+
+    void tickScreensaver()
+    {
+        const Time now = getCPUTimeUsec();
+        const Time input = Application::getLastInputTime();
+        if (screen == Screen::Saver) {
+            if (input != saverInput) {
+                screen = Screen::Home;
+                saverSince = now;
+                dirty = true;
+            } else if (now - saverFrame > 10'000'000) {
+                ++saverIndex;
+                saverFrame = now;
+                dirty = true;
+            }
+        } else if (screen != Screen::Home) {
+            saverSince = now;
+        } else if (preferences.screenSaver && !job.valid() && dashboard &&
+                   (!dashboard->movies.items.empty() || !dashboard->series.items.empty()) &&
+                   now - std::max(input, saverSince) >= Time(preferences.screenSaver) * 60'000'000 &&
+                   Application::getActivitiesStack().size() == 1) {
+            preserveFocus();
+            screen = Screen::Saver;
+            saverInput = input;
+            saverFrame = now;
+            dirty = true;
+        }
+    }
+
+    void saverScreen()
+    {
+        const auto& movies = dashboard->movies.items;
+        const auto& series = dashboard->series.items;
+        const size_t index = saverIndex % (movies.size() + series.size());
+        const auto& item = index < movies.size() ? movies[index] : series[index - movies.size()];
+        body->setAlignItems(AlignItems::CENTER);
+        body->setJustifyContent(JustifyContent::CENTER);
+        posters.addArtwork(body, item, 225, 326, "screensaver-poster");
+        body->addView(cadran::kit::display(item.name, 28));
+        body->addView(cadran::kit::label("app/screensaver_exit"_i18n, 16, "cadran/text2"));
+    }
+
     void settingsScreen()
     {
         body->addView(cadran::kit::display("app/settings"_i18n, 34));
@@ -1493,8 +2263,8 @@ private:
         rail->setAccessibilityLabel("app/settings"_i18n);
         rail->setWidth(240);
         rail->setShrink(0);
-        rail->setPadding(12);
-        rail->setGap(6);
+        rail->setPadding(10);
+        rail->setGap(4);
         layout->addView(rail);
         std::string pageTitle;
         const auto category = [this, rail, &pageTitle](SettingsPage page, const char* id,
@@ -1508,7 +2278,7 @@ private:
                 }
             });
             cadran::List::row(entry, icon);
-            entry->setHeight(52);
+            entry->setHeight(46);
             if (settingsPage == page) {
                 entry->setThemeColor("backgroundColor", "cadran/surf2");
                 entry->setCornerRadius(10);
@@ -1518,12 +2288,12 @@ private:
             }
         };
         category(SettingsPage::Appearance, "settings-appearance", "app/settings_appearance"_i18n, "palette");
+        category(SettingsPage::Dashboard, "settings-dashboard", "app/dashboard_settings"_i18n, "home");
         category(SettingsPage::Libraries, "settings-libraries", "app/libraries"_i18n, "folder");
+        category(SettingsPage::Downloads, "settings-downloads", "app/downloads"_i18n, "folder");
+        category(SettingsPage::Subtitles, "settings-subtitles", "app/subtitles"_i18n, "language");
         category(SettingsPage::Account, "settings-account", "app/settings_account"_i18n, "user");
-        auto* spacer = new Box(Axis::COLUMN);
-        spacer->setGrow(1);
-        rail->addView(spacer);
-        button(rail, "back", "app/back"_i18n, [this] { back(); });
+        category(SettingsPage::Updates, "settings-updates", "app/updates"_i18n, "server");
 
         auto* pane = new Box(Axis::COLUMN);
         pane->setWidth(0);
@@ -1552,16 +2322,47 @@ private:
                     dirty = true;
                 });
                 choice(card, "theme", "app/theme"_i18n, {"app/theme_black"_i18n, "app/theme_white"_i18n,
-                        "app/theme_amoled"_i18n, "app/theme_cinema"_i18n}, preferences.theme, [this](int index) {
+                        "app/theme_amoled"_i18n, "app/theme_cinema"_i18n,
+                        "app/theme_midnight"_i18n, "app/theme_plum"_i18n}, preferences.theme, [this](int index) {
                     preferences.theme = index;
                     settingsFocus = "theme";
                     applyTheme();
                     savePreferences();
                     dirty = true;
                 });
+                choice(card, "title-bar", "app/title_bar"_i18n,
+                       {"app/title_bar_hidden"_i18n, "app/title_bar_compact"_i18n, "app/title_bar_full"_i18n},
+                       preferences.titleBar, [this](int index) {
+                    preferences.titleBar = index;
+                    settingsFocus = "title-bar";
+                    savePreferences();
+                    dirty = true;
+                });
                 settingsToggle(card, "poster-colors", "app/poster_colors"_i18n, preferences.posterColors);
+                choice(card, "background-style", "app/background_style"_i18n,
+                       {"app/default"_i18n, "app/background_static"_i18n, "app/background_animated"_i18n},
+                       preferences.backgroundStyle, [this](int index) {
+                    preferences.backgroundStyle = index;
+                    settingsFocus = "background-style";
+                    savePreferences();
+                    dirty = true;
+                });
+                constexpr std::array idle{0, 1, 5, 10};
+                const int saver = std::ranges::find(idle, preferences.screenSaver) - idle.begin();
+                choice(card, "screensaver", "app/screensaver"_i18n,
+                       {"app/off"_i18n, getStr("app/minutes", 1), getStr("app/minutes", 5), getStr("app/minutes", 10)},
+                       saver, [this, idle](int index) {
+                    preferences.screenSaver = idle[index];
+                    settingsFocus = "screensaver";
+                    savePreferences();
+                    dirty = true;
+                });
                 break;
             }
+            case SettingsPage::Dashboard: dashboardSettings(card); break;
+            case SettingsPage::Downloads: downloadsSettings(card); break;
+            case SettingsPage::Subtitles: subtitleSettings(card); break;
+            case SettingsPage::Updates: updateSettings(card); break;
             case SettingsPage::Libraries: {
                 auto* pageSize = cell(card, "page-size", "app/titles_per_page"_i18n, std::to_string(preferences.pageSize), [this] {
                     preferences.pageSize = preferences.pageSize == 30 ? 50 : preferences.pageSize == 50 ? 100 : 30;
@@ -1610,7 +2411,6 @@ private:
         card->addView(cadran::kit::label("app/about_description"_i18n, 18));
         if (dashboard && !dashboard->serverVersion.empty())
             card->addView(cadran::kit::label(getStr("app/connected_version", dashboard->serverVersion), 17, "cadran/text2"));
-        preferred = button(row(body), "back", "app/back_home"_i18n, [this] { back(); });
     }
 
     void render()
@@ -1620,8 +2420,19 @@ private:
         music = nullptr;
         downloadLabel = nullptr;
         railCaption = nullptr;
+        if (appliedTitleBar != preferences.titleBar) {
+            frame->setHeaderStyle(HeaderStyle::REGULAR);
+            if (preferences.titleBar == 1) {
+                frame->getHeader()->setHeight(48);
+                static_cast<Label*>(frame->getView("aurore/applet_frame/title_label"))->setFontSize(20);
+            }
+            frame->setHeaderVisibility(preferences.titleBar == 0 ? Visibility::GONE : Visibility::VISIBLE);
+            appliedTitleBar = preferences.titleBar;
+        }
         posters.resetViews();
         body->clearViews();
+        body->setAlignItems(AlignItems::STRETCH);
+        body->setJustifyContent(JustifyContent::FLEX_START);
         if (screen == Screen::Home)
             body->setPadding(16, 32, 16, 32);
         else
@@ -1632,15 +2443,17 @@ private:
             case Screen::Browse: browseScreen(); break;
             case Screen::Details: detailsScreen(); break;
             case Screen::Music:
-                music = new MusicPlayer(session, selected);
+                music = new MusicPlayer(session, themeTrack ? *themeTrack : selected);
                 music->setGrow(1);
                 body->addView(music);
                 preferred = music->getDefaultFocus();
                 break;
             case Screen::Settings: settingsScreen(); break;
             case Screen::About: aboutScreen(); break;
+            case Screen::Saver: saverScreen(); break;
         }
-        if (!session.token.empty() && screen != Screen::Music && (downloadJob.valid() || !downloadNotice.empty())) {
+        if (!session.token.empty() && screen != Screen::Music && screen != Screen::Saver &&
+            (downloadJob.valid() || !downloadNotice.empty())) {
             auto* status = row(body);
             status->setAlignItems(AlignItems::CENTER);
             downloadLabel = label(status, downloadJob.valid() ? "app/download_starting"_i18n : downloadNotice, 16);
@@ -1673,7 +2486,11 @@ private:
 };
 } // namespace
 
+#ifdef __SWITCH__
+int main(int argc, char** argv)
+#else
 int main()
+#endif
 {
     if (!Application::init())
         return EXIT_FAILURE;
@@ -1682,11 +2499,30 @@ int main()
     Application::createWindow("Jellyfin NX");
     Application::setGlobalQuit(true);
 
+#ifdef __SWITCH__
+    std::string launchPath = argc > 0 && argv[0] ? argv[0] : "";
+    if (launchPath.starts_with("/switch/"))
+        launchPath.insert(0, "sdmc:");
+    App app(networkReady, launchPath == update::InstallPath);
+#else
     App app(networkReady);
+#endif
     while (Application::mainLoop())
         app.tick();
 
     app.wait();
+#ifdef __SWITCH__
+    if (const auto& staged = app.stagedUpdate(); staged && argc > 0) {
+        romfsExit();
+        try {
+            update::installStaged(*staged, launchPath);
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+            curl_global_cleanup();
+            return EXIT_FAILURE;
+        }
+    }
+#endif
     if (networkReady)
         curl_global_cleanup();
     return EXIT_SUCCESS;

@@ -14,7 +14,16 @@ struct Preferences {
     bool posterColors = false;
     bool groupLibraries = false;
     bool sidebarCollapsed = false;
+    bool automaticUpdates = false;
     int theme = 0;
+    int titleBar = 0;
+    int dashboardStyle = 0;
+    int shelfSize = 5;
+    int dashboardSections = 15;
+    int backgroundStyle = 0;
+    int screenSaver = 0;
+    int subtitleSize = 30;
+    int subtitleBackground = 50;
     int pageSize = 30;
     std::string audio;
     std::string subtitles;
@@ -45,13 +54,38 @@ struct Preferences {
         read("posterColors", prefs.posterColors);
         read("groupLibraries", prefs.groupLibraries);
         read("sidebarCollapsed", prefs.sidebarCollapsed);
+        read("automaticUpdates", prefs.automaticUpdates);
         read("theme", prefs.theme);
+        read("titleBar", prefs.titleBar);
+        read("dashboardStyle", prefs.dashboardStyle);
+        read("shelfSize", prefs.shelfSize);
+        read("dashboardSections", prefs.dashboardSections);
+        read("backgroundStyle", prefs.backgroundStyle);
+        read("screenSaver", prefs.screenSaver);
+        read("subtitleSize", prefs.subtitleSize);
+        read("subtitleBackground", prefs.subtitleBackground);
         read("pageSize", prefs.pageSize);
         read("audio", prefs.audio);
         read("subtitles", prefs.subtitles);
         read("language", prefs.language);
-        if (prefs.theme < 0 || prefs.theme > 3)
+        if (prefs.titleBar < 0 || prefs.titleBar > 2)
+            prefs.titleBar = 0;
+        if (prefs.theme < 0 || prefs.theme > 5)
             prefs.theme = 0;
+        if (prefs.dashboardStyle < 0 || prefs.dashboardStyle > 1)
+            prefs.dashboardStyle = 0;
+        if (prefs.shelfSize < 3 || prefs.shelfSize > 5)
+            prefs.shelfSize = 5;
+        if (prefs.dashboardSections < 0 || prefs.dashboardSections > 15)
+            prefs.dashboardSections = 15;
+        if (prefs.backgroundStyle < 0 || prefs.backgroundStyle > 2)
+            prefs.backgroundStyle = 0;
+        if (prefs.screenSaver != 0 && prefs.screenSaver != 1 && prefs.screenSaver != 5 && prefs.screenSaver != 10)
+            prefs.screenSaver = 0;
+        if (prefs.subtitleSize < 20 || prefs.subtitleSize > 48)
+            prefs.subtitleSize = 30;
+        if (prefs.subtitleBackground < 0 || prefs.subtitleBackground > 100)
+            prefs.subtitleBackground = 50;
         if (prefs.pageSize != 30 && prefs.pageSize != 50 && prefs.pageSize != 100)
             prefs.pageSize = 30;
         if (prefs.audio.size() > 64)
@@ -71,10 +105,12 @@ struct Preferences {
         if (error)
             return false;
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-        file << nlohmann::json{{"posterColors", posterColors}, {"groupLibraries", groupLibraries},
-            {"sidebarCollapsed", sidebarCollapsed}, {"theme", theme}, {"pageSize", pageSize},
+        file << nlohmann::json{{"posterColors", posterColors}, {"groupLibraries", groupLibraries}, {"automaticUpdates", automaticUpdates},
+            {"sidebarCollapsed", sidebarCollapsed}, {"theme", theme}, {"titleBar", titleBar}, {"pageSize", pageSize},
             {"audio", audio}, {"subtitles", subtitles},
-            {"language", language}}.dump();
+            {"language", language}, {"dashboardStyle", dashboardStyle}, {"shelfSize", shelfSize},
+            {"dashboardSections", dashboardSections}, {"backgroundStyle", backgroundStyle}, {"screenSaver", screenSaver},
+            {"subtitleSize", subtitleSize}, {"subtitleBackground", subtitleBackground}}.dump();
         file.close();
         if (file) {
             std::filesystem::rename(temp, Path, error);
