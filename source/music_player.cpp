@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "music_player.hpp"
+#include "diagnostics.hpp"
 
 #include "localized_error.hpp"
 #include "poster_gallery.hpp"
@@ -65,9 +66,13 @@ public:
 
     static void SDLCALL receive(void* context, Uint8* stream, int size)
     {
-        auto& bars = static_cast<Visualizer*>(context)->bars;
+        auto& visualizer = *static_cast<Visualizer*>(context);
         const auto* samples = reinterpret_cast<const Sint16*>(stream);
         const auto frames = static_cast<std::size_t>(size) / (2 * sizeof(Sint16));
+        if (!visualizer.playing.load(std::memory_order_relaxed))
+            return;
+        visualizer.renderedFrames.fetch_add(frames, std::memory_order_relaxed);
+        auto& bars = visualizer.bars;
         for (std::size_t band = 0; band < bars.size(); ++band) {
             int peak = 0;
             const auto end = frames * (band + 1) / bars.size();
@@ -99,11 +104,13 @@ public:
         return playing || std::ranges::any_of(displayed, [](float amp) { return amp > 0.002f; });
     }
 
-    bool playing = false;
+    std::size_t frames() const { return renderedFrames.load(std::memory_order_relaxed); }
+    std::atomic<bool> playing = false;
 
 private:
     static constexpr std::size_t BarCount = 24;
     std::array<std::atomic<int>, BarCount> bars{};
+    std::atomic<std::size_t> renderedFrames = 0;
     std::array<float, BarCount> displayed{};
 };
 
@@ -117,18 +124,35 @@ Label* addLabel(Box* box, const std::string& text, float size, const char* color
     return label;
 }
 
-Button* addButton(Box* row, const std::string& id, const std::string& text, std::function<void()> click)
+void setMusicButtonIcon(Button* button, const std::string& text, const char* glyph)
+{
+    const int icons = Application::getFont(FONT_MATERIAL_ICONS);
+    if (icons >= 0) {
+        auto* symbol = static_cast<Label*>(button->getView("aurore/button/label"));
+        symbol->setFont(icons);
+        symbol->setFontSize(28);
+        button->setDimensions(56, 52);
+        button->setPadding(0);
+        button->setText(glyph);
+    } else {
+        button->setText(text);
+    }
+    button->setAccessibilityLabel(text);
+    button->updateActionHint(BUTTON_A, text);
+}
+
+Button* addButton(Box* row, const std::string& id, const std::string& text, const char* glyph,
+                  std::function<void()> click)
 {
     auto* button = new Button();
     button->setId(id);
-    button->setText(text);
     button->setMinHeight(48);
-    button->setMinWidth(90);
     button->setStyle(id == "music-play" ? &BUTTONSTYLE_PRIMARY : &BUTTONSTYLE_BORDERED);
     button->registerClickAction([click = std::move(click)](View*) {
         click();
         return true;
     });
+    setMusicButtonIcon(button, text, glyph);
     row->addView(button);
     return button;
 }
@@ -142,22 +166,28 @@ struct TrackExtras {
 
 struct MusicPlayer::Playback {
     Playback(MusicPlayer& view, const jellyfin::Session& session, const jellyfin::Item& item)
+        : duration(item.runtimeSeconds)
     {
-        view.setGap(16);
         view.setGrow(1);
+        view.setJustifyContent(JustifyContent::CENTER);
 
+        const bool compact = Application::getWidthClass() == WidthClass::COMPACT;
+        const float coverSize = compact ? 184 : 270;
         auto* content = new Box(Axis::ROW);
-        content->setGap(24);
+        content->setGap(compact ? 12 : 24);
         view.addView(content);
 
         auto* left = new Box(Axis::COLUMN);
-        left->setWidth(306);
+        left->setWidth(coverSize + 28);
+        left->setPadding(14);
         left->setShrink(0);
-        left->setGap(12);
+        left->setGap(compact ? 8 : 12);
+        left->setCornerRadius(18);
+        left->setThemeColor("backgroundColor", "cadran/surf");
         content->addView(left);
 
         auto* artwork = new Box(Axis::COLUMN);
-        artwork->setDimensions(306, 306);
+        artwork->setDimensions(coverSize, coverSize);
         artwork->setAlignItems(AlignItems::CENTER);
         artwork->setJustifyContent(JustifyContent::CENTER);
         artwork->setCornerRadius(14);
@@ -172,52 +202,84 @@ struct MusicPlayer::Playback {
 
         image = new Image();
         image->setId("music-cover");
-        image->setDimensions(306, 306);
+        image->setDimensions(coverSize, coverSize);
         image->setScalingType(ImageScalingType::FIT);
+        image->setCornerRadius(14);
         image->setVisibility(Visibility::GONE);
         artwork->addView(image);
 
         visualizer = new Visualizer();
+        visualizer->setHeight(compact ? 24 : 40);
         left->addView(visualizer);
+
+        auto* timeline = new Box(Axis::ROW);
+        timeline->setId("music-timeline");
+        timeline->setHeight(4);
+        timeline->setCornerRadius(2);
+        timeline->setThemeColor("backgroundColor", "cadran/surf2");
+        timelineFill = new Rectangle();
+        timelineFill->setHeight(4);
+        timelineFill->setWidthPercentage(0);
+        timelineFill->setCornerRadius(2);
+        timelineFill->setThemeColor("color", "cadran/teal");
+        timeline->addView(timelineFill);
+        left->addView(timeline);
+
+        auto* transport = new Box(Axis::ROW);
+        transport->setAlignItems(AlignItems::CENTER);
+        transport->setJustifyContent(JustifyContent::CENTER);
+        transport->setGap(12);
+        left->addView(transport);
+        backButton = addButton(transport, "music-back-10", getStr("music/seek_back", 10), "\uE059", [this] { seek(-10); });
+        playButton = addButton(transport, "music-play", "music/pause"_i18n, "\uE034", [this] { toggle(); });
+        nextButton = addButton(transport, "music-next-10", getStr("music/seek_forward", 10), "\uE056", [this] { seek(10); });
+        transport->setDefaultFocusedIndex(1);
+        updateTransport();
 
         auto* right = new Box(Axis::COLUMN);
         right->setWidth(0);
         right->setGrow(1);
-        right->setGap(12);
+        right->setGap(compact ? 8 : 14);
         content->addView(right);
 
-        auto* title = addLabel(right, item.name, 34);
+        auto* title = addLabel(right, item.name, compact ? 26 : 36);
         title->setSingleLine(true);
         status = addLabel(right, "music/preparing"_i18n, 17, "cadran/text2");
         status->setId("music-status");
 
-        auto* controls = new Box(Axis::ROW);
-        controls->setGap(10);
-        right->addView(controls);
-        playButton = addButton(controls, "music-play", "music/pause"_i18n, [this] { toggle(); });
-        addButton(controls, "music-back-10", getStr("music/seek_back", 10), [this] { seek(-10); });
-        addButton(controls, "music-next-10", getStr("music/seek_forward", 10), [this] { seek(10); });
-
         auto* lyricsPanel = new Box(Axis::COLUMN);
-        lyricsPanel->setGap(8);
-        lyricsPanel->setMinHeight(220);
-        lyricsPanel->setPadding(16);
-        lyricsPanel->setCornerRadius(14);
+        lyricsPanel->setGrow(1);
+        lyricsPanel->setGap(compact ? 7 : 12);
+        lyricsPanel->setMinHeight(compact ? 185 : 264);
+        lyricsPanel->setPadding(compact ? 14 : 22);
+        lyricsPanel->setCornerRadius(18);
         lyricsPanel->setThemeColor("backgroundColor", "cadran/surf");
         right->addView(lyricsPanel);
         lyricStatus = addLabel(lyricsPanel, "music/loading_lyrics"_i18n, 17, "cadran/text2");
+        auto* lyricWindow = new Box(Axis::COLUMN);
+        lyricWindow->setGrow(1);
+        lyricWindow->setJustifyContent(JustifyContent::CENTER);
+        lyricWindow->setGap(compact ? 6 : 9);
+        lyricsPanel->addView(lyricWindow);
         for (std::size_t i = 0; i < lyricLabels.size(); ++i) {
-            lyricLabels[i] = addLabel(lyricsPanel, "", i == 1 ? 26 : 19, i == 1 ? "cadran/text" : "cadran/text2");
-            lyricLabels[i]->setSingleLine(true);
+            const bool current = i == 1;
+            lyricLabels[i] = addLabel(lyricWindow, "", current ? (compact ? 24 : 31) : (compact ? 16 : 20),
+                                      current ? "cadran/text" : "cadran/text2");
+            if (!current || compact)
+                lyricLabels[i]->setSingleLine(true);
+            else
+                lyricLabels[i]->setMaxHeight(84);
         }
         lyricLabels[1]->setId("music-current-lyric");
 
         // shortcut: buffer one bounded MP3 before playing, use streaming decode for longer recordings.
+        diagnostics::log("music", "loading");
         try {
             audioJob = std::async(std::launch::async, [this, session, item] {
                 return jellyfin::audioStream(session, item, cancelled);
             });
         } catch (const std::system_error&) {
+            diagnostics::log("music", "audio_job_failed");
             status->setText("music/prepare_failed"_i18n);
         }
         try {
@@ -225,20 +287,25 @@ struct MusicPlayer::Playback {
                 TrackExtras extras;
                 try {
                     extras.lyrics = parseLyrics(jellyfin::lyrics(session, item, &cancelled));
-                } catch (const jellyfin::Error&) {
+                } catch (const jellyfin::Error& error) {
+                    if (!cancelled.load(std::memory_order_relaxed))
+                        diagnostics::log("music", "lyrics_request_failed", error.status);
                     // A lyrics request failure must not interrupt playback.
                 }
                 if (!cancelled.load(std::memory_order_relaxed) && !item.posterTag.empty()) {
                     try {
                         const auto& coverId = item.posterId.empty() ? item.id : item.posterId;
                         extras.cover = jellyfin::poster(session, coverId, item.posterTag, &cancelled);
-                    } catch (const jellyfin::Error&) {
+                    } catch (const jellyfin::Error& error) {
+                        if (!cancelled.load(std::memory_order_relaxed))
+                            diagnostics::log("music", "cover_request_failed", error.status);
                         // A missing cover leaves the placeholder visible.
                     }
                 }
                 return extras;
             });
         } catch (const std::system_error&) {
+            diagnostics::log("music", "extras_job_failed");
             lyricStatus->setText("music/no_lyrics"_i18n);
         }
     }
@@ -271,81 +338,151 @@ struct MusicPlayer::Playback {
             Mix_Quit();
         if (std::exchange(sdlStarted, false))
             SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        audioFrequency = 0;
         audio.clear();
     }
 
     void stop()
     {
-        cancelled.store(true, std::memory_order_relaxed);
+        if (!cancelled.exchange(true, std::memory_order_relaxed))
+            diagnostics::log("music", "stopped");
         closeAudio();
         visualizer->playing = false;
     }
 
     void openAudio()
     {
-        if (audio.empty())
+        if (audio.empty()) {
+            diagnostics::log("music", "audio_empty");
             throw std::runtime_error("Jellyfin returned no audio.");
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
+        }
+        if (const int result = SDL_InitSubSystem(SDL_INIT_AUDIO); result != 0) {
+            diagnostics::log("music", "sdl_init_failed", result);
             throw std::runtime_error("Audio output is unavailable.");
+        }
         sdlStarted = true;
         const int codecs = Mix_Init(MIX_INIT_MP3);
         mixerStarted = true;
-        if (!(codecs & MIX_INIT_MP3) || Mix_OpenAudio(48000, AUDIO_S16SYS, 2, 2048) != 0)
+        // SDL_mixer 2.0.4 seeks MP3 frames using the mixer rate. Keep it equal to
+        // the 48 kHz stream selected by Jellyfin, even if the device differs.
+        if (!(codecs & MIX_INIT_MP3)) {
+            diagnostics::log("music", "mp3_decoder_unavailable");
             throw std::runtime_error("Could not start the MP3 player.");
+        }
+        if (const int result = Mix_OpenAudioDevice(48000, AUDIO_S16SYS, 2, 2048, nullptr, 0); result != 0) {
+            diagnostics::log("music", "mixer_open_failed", result);
+            throw std::runtime_error("Could not start the MP3 player.");
+        }
         opened = true;
 
         Uint16 format = 0;
         int frequency = 0;
         int channels = 0;
-        if (Mix_QuerySpec(&frequency, &format, &channels) && format == AUDIO_S16SYS && channels == 2)
+        if (Mix_QuerySpec(&frequency, &format, &channels) && format == AUDIO_S16SYS && channels == 2) {
+            audioFrequency = frequency;
             Mix_SetPostMix(&Visualizer::receive, visualizer);
+        }
         auto* source = SDL_RWFromConstMem(audio.data(), static_cast<int>(audio.size()));
         if (source)
             music = Mix_LoadMUS_RW(source, 1);
-        if (!music || Mix_PlayMusic(music, 0) != 0)
+        if (!music) {
+            diagnostics::log("music", "mp3_load_failed");
             throw std::runtime_error("Could not play this track.");
-        started = Clock::now();
+        }
+        if (const int result = Mix_PlayMusic(music, 0); result != 0) {
+            diagnostics::log("music", "mixer_play_failed", result);
+            throw std::runtime_error("Could not play this track.");
+        }
+        diagnostics::log("music", "playback_started");
+        resetClock(0);
         visualizer->playing = true;
+#if SDL_MIXER_VERSION_ATLEAST(2, 6, 0)
+        if (duration <= 0)
+            duration = Mix_MusicDuration(music);
+#endif
+        updateTransport();
     }
 
     double elapsed() const
     {
-        return visualizer->playing ? position + std::chrono::duration<double>(Clock::now() - started).count() : position;
+        if (!visualizer->playing)
+            return position;
+        if (audioFrequency > 0)
+            return position + static_cast<double>(visualizer->frames() - positionFrame) / audioFrequency;
+        return position + std::chrono::duration<double>(Clock::now() - started).count();
+    }
+
+    void resetClock(double time)
+    {
+        position = time;
+        positionFrame = visualizer->frames();
+        started = Clock::now();
+    }
+
+    void updateTransport()
+    {
+        playButton->setState(music ? ButtonState::ENABLED : ButtonState::DISABLED);
+        backButton->setState(music && !ended ? ButtonState::ENABLED : ButtonState::DISABLED);
+        nextButton->setState(music && !ended ? ButtonState::ENABLED : ButtonState::DISABLED);
+        if (ended)
+            setMusicButtonIcon(playButton, "music/replay"_i18n, "\uE042");
+        else if (visualizer->playing)
+            setMusicButtonIcon(playButton, "music/pause"_i18n, "\uE034");
+        else
+            setMusicButtonIcon(playButton, "music/resume"_i18n, "\uE037");
     }
 
     void toggle()
     {
         if (!music)
             return;
-        if (ended) {
-            if (Mix_PlayMusic(music, 0) != 0) {
+        if (ended || !Mix_PlayingMusic()) {
+            if (const int result = Mix_PlayMusic(music, 0); result != 0) {
+                diagnostics::log("music", "mixer_replay_failed", result);
                 status->setText("music/replay_failed"_i18n);
                 return;
             }
-            position = 0;
+            resetClock(0);
             ended = false;
         } else if (visualizer->playing) {
-            position = elapsed();
-            Mix_PauseMusic();
+            const double current = elapsed();
             visualizer->playing = false;
-            playButton->setText("music/resume"_i18n);
+            Mix_PauseMusic();
+            resetClock(current);
+            updateTransport();
             return;
         } else {
+            resetClock(position);
             Mix_ResumeMusic();
         }
-        started = Clock::now();
         visualizer->playing = true;
-        playButton->setText("music/pause"_i18n);
+        updateTransport();
     }
 
     void seek(double offset)
     {
-        if (!music || ended)
+        if (!music || ended || !Mix_PlayingMusic())
             return;
-        const double target = std::max(0.0, elapsed() + offset);
-        if (Mix_SetMusicPosition(target) == 0) {
-            position = target;
-            started = Clock::now();
+        const double current = elapsed();
+        double target = std::max(0.0, current + offset);
+        if (offset > 0 && duration > 0)
+            target = std::min(target, std::max(0.0, duration - 0.1));
+        if (offset > 0 ? target <= current : target >= current)
+            return;
+        const bool wasPlaying = visualizer->playing.exchange(false);
+        if (wasPlaying)
+            Mix_PauseMusic();
+        if (const int result = Mix_SetMusicPosition(target); result == 0) {
+            diagnostics::log("music", offset < 0 ? "seek_back" : "seek_forward");
+            resetClock(target);
+            updateLyrics(target);
+        } else {
+            diagnostics::log("music", "mixer_seek_failed", result);
+            status->setText("music/seek_failed"_i18n);
+        }
+        if (wasPlaying) {
+            visualizer->playing = true;
+            Mix_ResumeMusic();
         }
     }
 
@@ -365,7 +502,8 @@ struct MusicPlayer::Playback {
             }
         }
         if (synced && lyricFade < 1) {
-            lyricFade = std::chrono::duration<float>(Clock::now() - lyricChange).count() / 0.22f;
+            lyricFade = Application::getReduceMotion() ? 1
+                : std::chrono::duration<float>(Clock::now() - lyricChange).count() / 0.22f;
             lyricLabels[1]->setAlpha(std::lerp(0.45f, 1.0f, std::min(1.0f, lyricFade)));
             Application::requestRedraw();
         }
@@ -380,11 +518,14 @@ struct MusicPlayer::Playback {
         if (audioJob.valid() && audioJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
                 audio = audioJob.get();
+                diagnostics::log("music", "audio_ready");
                 openAudio();
             } catch (const jellyfin::Error& error) {
+                diagnostics::log("music", "audio_request_failed", error.status);
                 status->setText(localizeError(error.what()));
                 closeAudio();
             } catch (const std::exception&) {
+                diagnostics::log("music", "playback_failed");
                 status->setText("music/play_failed"_i18n);
                 closeAudio();
             }
@@ -400,14 +541,17 @@ struct MusicPlayer::Playback {
                     image->setVisibility(Visibility::VISIBLE);
                 }
             } catch (const std::exception&) {
+                diagnostics::log("music", "extras_failed");
                 lyricStatus->setText("music/no_lyrics"_i18n);
             }
         }
-        if (music && visualizer->playing && !Mix_PlayingMusic()) {
-            position = elapsed();
+        if (music && !ended && !Mix_PlayingMusic()) {
+            diagnostics::log("music", "ended");
+            const double current = duration > 0 ? duration : elapsed();
             visualizer->playing = false;
+            resetClock(current);
             ended = true;
-            playButton->setText("music/replay"_i18n);
+            updateTransport();
         }
         const double time = elapsed();
         if (music) {
@@ -419,6 +563,13 @@ struct MusicPlayer::Playback {
                 lastPlaying = visualizer->playing;
                 lastEnded = ended;
             }
+            if (duration > 0) {
+                const int progress = static_cast<int>(std::clamp(time / duration, 0.0, 1.0) * 1000);
+                if (progress != timelineProgress) {
+                    timelineProgress = progress;
+                    timelineFill->setWidthPercentage(progress * 0.1f);
+                }
+            }
             updateLyrics(time);
         }
     }
@@ -426,9 +577,12 @@ struct MusicPlayer::Playback {
     Label* status = nullptr;
     Label* lyricStatus = nullptr;
     Button* playButton = nullptr;
+    Button* backButton = nullptr;
+    Button* nextButton = nullptr;
     CadranIcon* placeholder = nullptr;
     Image* image = nullptr;
     Visualizer* visualizer = nullptr;
+    Rectangle* timelineFill = nullptr;
     std::array<Label*, 5> lyricLabels{};
     std::vector<LyricLine> lyrics;
     std::ptrdiff_t activeLine = -2;
@@ -442,6 +596,10 @@ struct MusicPlayer::Playback {
     bool sdlStarted = false;
     Clock::time_point started{};
     double position = 0;
+    double duration = 0;
+    std::size_t positionFrame = 0;
+    int audioFrequency = 0;
+    int timelineProgress = -1;
     bool ended = false;
     int lastSecond = -1;
     bool lastPlaying = false;

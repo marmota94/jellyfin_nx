@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "jellyfin.hpp"
+#include "diagnostics.hpp"
 #include "localized_error.hpp"
 #include "music_player.hpp"
 #include "video_player.hpp"
@@ -123,8 +124,23 @@ bool isVideo(const jellyfin::Item& item)
 constexpr std::array languageCodes{"auto", "en-US", "es-419"};
 
 enum class Screen { Login, Home, Browse, Details, Video, Music, Settings, About, Saver };
-enum class Operation { Check, SignIn, Libraries, Browse, Details, ItemAction, ThemeSong, RemoveDownloads, CheckUpdate, StageUpdate, SignOut };
-enum class SettingsPage { Appearance, Dashboard, Libraries, Downloads, Subtitles, Account, Updates };
+enum class Operation { Check, SignIn, Libraries, Browse, Details, ItemAction, ThemeSong, RemoveDownloads, CheckUpdate, StageUpdate, SignOut, PrepareVideo };
+enum class SettingsPage { Appearance, Dashboard, Libraries, Downloads, Player, Account, Updates };
+
+std::vector<std::string> bitrateChoices()
+{
+    return {"video/quality_auto"_i18n, "video/quality_original"_i18n, "1 Mbps", "2.5 Mbps", "5 Mbps", "8 Mbps"};
+}
+
+constexpr std::pair<const char*, const char*> mediaLanguages[]{
+    {"eng", "English"}, {"spa", "Español"}, {"por", "Português"}, {"fra", "Français"}, {"deu", "Deutsch"},
+    {"ita", "Italiano"}, {"jpn", "日本語"}, {"kor", "한국어"}, {"zho", "中文"}, {"nld", "Nederlands"},
+    {"pol", "Polski"}, {"rus", "Русский"}, {"ara", "العربية"}, {"hin", "हिन्दी"}, {"tur", "Türkçe"},
+};
+
+constexpr std::array operationNames{"check_connection", "sign_in", "libraries", "browse", "details", "item_action",
+    "theme_song", "remove_downloads", "check_update", "stage_update", "sign_out", "prepare_video"};
+constexpr std::array screenNames{"login", "dashboard", "library", "details", "video", "music", "settings", "about", "screensaver"};
 
 struct Reply {
     jellyfin::Session session;
@@ -132,7 +148,11 @@ struct Reply {
     jellyfin::MediaDetails details;
     std::optional<jellyfin::MediaDetails> series;
     std::optional<jellyfin::Item> item;
+    std::optional<jellyfin::Item> nextEpisode;
     std::optional<update::Release> release;
+    std::optional<jellyfin::VideoSource> videoSource;
+    std::string textSubtitle;
+    std::optional<int> textSubtitleIndex;
     std::string error;
     long status = 0;
 };
@@ -180,6 +200,10 @@ public:
             turnPage(1);
             return true;
         }, true);
+        frame->registerAction("video/next_episode"_i18n, BUTTON_RT, [this](View*) {
+            advanceEpisode();
+            return true;
+        }, true);
         frame->registerAction(sidebarAction(), BUTTON_Y, [this](View*) {
             toggleSidebar();
             return true;
@@ -190,6 +214,7 @@ public:
         } else {
             try {
                 if (auto login = jellyfin::loadLogin()) {
+                    diagnostics::log("app", "saved_session_restored");
                     session = std::move(login->session);
                     server = session.server;
                     deviceId = session.deviceId;
@@ -198,6 +223,7 @@ public:
                     loadLibraries();
                 }
             } catch (const jellyfin::Error& error) {
+                diagnostics::log("app", "saved_session_failed", error.status);
                 showLoginError(localizeError(error.what()), "server");
             }
         }
@@ -213,22 +239,31 @@ public:
             if (screen == Screen::Home && homeFocus.empty())
                 if (auto* focus = Application::getCurrentFocus())
                     homeFocus = focus->getId();
+            const bool current = homeToken == session.token && !homeRefreshPending;
             try {
                 auto feed = homeJob.get();
-                if (homeToken == session.token)
+                diagnostics::log("dashboard", "complete");
+                if (current)
                     dashboard = std::move(feed);
             } catch (const std::exception&) {
-                if (homeToken == session.token)
+                diagnostics::log("dashboard", "failed");
+                if (current)
                     dashboardNotice = "app/shelves_failed"_i18n;
             }
-            if ((homeToken != session.token || homeSize != preferences.shelfSize) &&
-                !session.token.empty() && !libraryPage.items.empty())
+            if (homeRefreshPending)
                 loadDashboard();
             if (screen == Screen::Home)
                 dirty = true;
         }
+        if (refreshAfterPlayback && playbackJob.valid() &&
+            playbackJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            refreshAfterPlayback = false;
+            if (!session.token.empty())
+                loadDashboard();
+        }
         tickUpdateCheck();
         tickScreensaver();
+        checkSettingsShortcut();
         if (dirty) {
             const auto activities = Application::getActivitiesStack();
             if (!activities.empty() && activities.back()->getContentView() == frame)
@@ -240,14 +275,45 @@ public:
         updateDownload();
         if (music)
             music->tick();
-        if (video)
+        if (video) {
             video->tick();
+            finishSubtitleRequest();
+            if (video->isFailed() && videoStream && videoStream->directPlay && !videoFallbackAttempted) {
+                videoFallbackAttempted = true;
+                diagnostics::log("video", "direct_play_fallback");
+                restartVideo(videoOptions, video->position(), video->isPaused());
+            } else if (video->isEnded())
+                finishVideo();
+            else if (!videoFinished && video->isPlaying()) {
+                const auto now = std::chrono::steady_clock::now();
+                if (!videoReported) {
+                    if (videoStream && videoStream->directPlay) {
+                        if (videoStream->audioIndex)
+                            video->selectTrack(false, *videoStream->audioIndex);
+                        if (videoStream->subtitleIndex)
+                            video->selectTrack(true, *videoStream->subtitleIndex);
+                    }
+                    if (!externalSubtitle.empty() && !video->setExternalSubtitle(externalSubtitle))
+                        diagnostics::log("video", "text_subtitle_apply_failed");
+                    sendPlayback(jellyfin::PlaybackEvent::Start);
+                    videoReported = true;
+                } else if (now >= nextPlaybackReport &&
+                           (!playbackJob.valid() || playbackJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+                    sendPlayback(jellyfin::PlaybackEvent::Progress);
+                }
+            }
+        }
     }
 
     const std::optional<update::Release>& stagedUpdate() const { return installUpdate; }
 
     void wait()
     {
+        finishVideo();
+        if (subtitleJob.valid())
+            subtitleJob.wait();
+        if (playbackJob.valid())
+            playbackJob.wait();
         if (downloadJob.valid()) {
             downloadProgress->cancelled = true;
             downloadJob.wait();
@@ -272,6 +338,7 @@ private:
     const bool canInstallUpdate;
     std::string deviceId = makeDeviceId();
     Screen screen = Screen::Login;
+    std::optional<Screen> loggedScreen;
     Operation operation = Operation::Check;
     std::future<Reply> job;
     bool dirty = true;
@@ -280,6 +347,8 @@ private:
     std::optional<NVGcolor> backgroundTint;
     SettingsPage settingsPage = SettingsPage::Appearance;
     std::string settingsFocus;
+    std::string settingsReturnFocus;
+    bool settingsChordHeld = false;
     std::string detailsFocus;
     std::string server;
     std::string username;
@@ -293,7 +362,7 @@ private:
     std::future<jellyfin::HomeFeed> homeJob;
     std::optional<jellyfin::HomeFeed> dashboard;
     std::string homeToken;
-    int homeSize = 5;
+    bool homeRefreshPending = false;
     std::string dashboardNotice;
     std::string homeFocus;
     Label* railCaption = nullptr;
@@ -314,8 +383,21 @@ private:
     jellyfin::Page itemPage;
     jellyfin::Item selected;
     std::optional<jellyfin::MediaDetails> media;
+    std::optional<jellyfin::Item> nextEpisode;
+    bool playEpisodeOnReady = false;
     std::shared_ptr<std::atomic<bool>> detailsCancellation;
     std::optional<jellyfin::VideoSource> videoStream;
+    jellyfin::VideoOptions videoOptions;
+    bool videoStartPaused = false;
+    bool videoReported = false;
+    bool videoFinished = false;
+    std::string externalSubtitle;
+    std::future<std::string> subtitleJob;
+    int requestedSubtitle = -1;
+    bool videoFallbackAttempted = false;
+    bool refreshAfterPlayback = false;
+    std::shared_future<void> playbackJob;
+    std::chrono::steady_clock::time_point nextPlaybackReport;
     VideoPlayer* video = nullptr;
     size_t mediaVersion = 0;
     bool showMediaDetails = false;
@@ -387,6 +469,27 @@ private:
         preferences.sidebarCollapsed = !preferences.sidebarCollapsed;
         savePreferences();
         dirty = true;
+    }
+
+    void openSettings()
+    {
+        const auto* focus = Application::getCurrentFocus();
+        settingsReturnFocus = focus ? focus->getId() : "";
+        message.clear();
+        screen = Screen::Settings;
+        dirty = true;
+    }
+
+    void checkSettingsShortcut()
+    {
+        const auto& buttons = Application::getControllerState().buttons;
+        const bool both = buttons[BUTTON_LSB] && buttons[BUTTON_RSB];
+        const bool wasHeld = std::exchange(settingsChordHeld, both);
+        if (!both || wasHeld || screen != Screen::Home || job.valid())
+            return;
+        const auto activities = Application::getActivitiesStack();
+        if (!activities.empty() && activities.back()->getContentView() == frame)
+            openSettings();
     }
 
     void updateBackdrop()
@@ -479,8 +582,10 @@ private:
     {
         if (!networkReady || job.valid())
             return;
+        const char* name = operationNames[static_cast<size_t>(kind)];
+        diagnostics::log(name, "begin");
         try {
-            job = std::async(std::launch::async, [kind, work = std::move(work)] {
+            job = std::async(std::launch::async, [kind, name, work = std::move(work)] {
                 Reply reply;
                 try {
                     work(reply);
@@ -491,6 +596,10 @@ private:
                     reply.error = kind == Operation::CheckUpdate || kind == Operation::StageUpdate
                         ? localizeError(error.what()) : "app/response_failed"_i18n;
                 }
+                if (reply.error.empty())
+                    diagnostics::log(name, "complete");
+                else
+                    diagnostics::log(name, "failed", reply.status);
                 return reply;
             });
             operation = kind;
@@ -498,6 +607,7 @@ private:
             loginError = false;
             loadFailed = false;
         } catch (const std::exception&) {
+            diagnostics::log(name, "worker_start_failed");
             message = "app/request_failed"_i18n;
             loginError = screen == Screen::Login;
             loadFailed = kind == Operation::Browse || kind == Operation::Libraries;
@@ -507,7 +617,9 @@ private:
 
     void complete(Reply reply)
     {
+        bool playEpisode = false;
         if (operation == Operation::Details) {
+            playEpisode = std::exchange(playEpisodeOnReady, false);
             detailsCancellation.reset();
             if (screen != Screen::Details) {
                 preserveFocus();
@@ -550,6 +662,16 @@ private:
         }
 
         switch (operation) {
+            case Operation::PrepareVideo:
+                externalSubtitle = std::move(reply.textSubtitle);
+                if (reply.textSubtitleIndex) {
+                    videoOptions.subtitleIndex = reply.textSubtitleIndex;
+                    videoOptions.separateSubtitle = true;
+                }
+                videoStream = std::move(reply.videoSource);
+                if (videoStream)
+                    screen = Screen::Video;
+                break;
             case Operation::Check:
                 message = "app/connection_ok"_i18n;
                 break;
@@ -576,11 +698,21 @@ private:
                     folders.back().owner.unwatched = reply.series->unwatched;
                     folders.back().series = std::move(reply.series);
                 }
+                if (const int start = folders.back().start;
+                    start > 0 && itemPage.items.empty() && start >= itemPage.total) {
+                    const int limit = pageLimit();
+                    folders.back().start = (std::max(1, itemPage.total) - 1) / limit * limit;
+                    restoreItem.clear();
+                    loadItems();
+                }
                 break;
             case Operation::Details:
                 selected.played = reply.details.played;
                 selected.favorite = reply.details.favorite;
                 media = std::move(reply.details);
+                nextEpisode = std::move(reply.nextEpisode);
+                if (playEpisode)
+                    playVideo();
                 break;
             case Operation::ItemAction:
                 if (reply.item) {
@@ -628,6 +760,7 @@ private:
         session = {};
         settingsPage = SettingsPage::Appearance;
         settingsFocus.clear();
+        settingsReturnFocus.clear();
         selectedDownloads.clear();
         githubToken.clear();
         availableUpdate.reset();
@@ -640,6 +773,7 @@ private:
         folders.clear();
         libraryPage = {};
         dashboard.reset();
+        homeRefreshPending = false;
         dashboardNotice.clear();
         homeFocus.clear();
         selectedHomeTile.clear();
@@ -647,6 +781,8 @@ private:
         itemPage = {};
         selected = {};
         media.reset();
+        nextEpisode.reset();
+        playEpisodeOnReady = false;
         videoStream.reset();
         restoreItem.clear();
         posters.forgetSession();
@@ -715,16 +851,20 @@ private:
 
     void loadDashboard()
     {
-        if (homeJob.valid())
+        if (homeJob.valid()) {
+            homeRefreshPending = true;
             return;
+        }
+        homeRefreshPending = false;
+        diagnostics::log("dashboard", "begin");
         dashboardNotice.clear();
         try {
             homeToken = session.token;
-            homeSize = preferences.shelfSize;
-            homeJob = std::async(std::launch::async, [connection = session, size = homeSize] {
+            homeJob = std::async(std::launch::async, [connection = session, size = preferences.shelfSize] {
                 return jellyfin::homeFeed(connection, size);
             });
         } catch (const std::exception&) {
+            diagnostics::log("dashboard", "worker_start_failed");
             dashboardNotice = "app/shelves_failed"_i18n;
         }
     }
@@ -852,6 +992,8 @@ private:
             selected = item;
             detailsFocus.clear();
             media.reset();
+            nextEpisode.reset();
+            playEpisodeOnReady = false;
             mediaVersion = 0;
             showMediaDetails = false;
             screen = Screen::Details;
@@ -869,21 +1011,355 @@ private:
         run(Operation::Details, "app/loading_details"_i18n,
             [connection = session, item = selected, cancel = detailsCancellation](Reply& reply) {
                 reply.details = jellyfin::mediaDetails(connection, item, cancel.get());
+                if (item.type == "Episode" && !cancel->load()) {
+                    try {
+                        reply.nextEpisode = jellyfin::nextEpisode(connection, item, cancel.get());
+                    } catch (const jellyfin::Error&) {
+                        // Playback can still start when the episode list is unavailable.
+                    }
+                }
             });
+    }
+
+    void advanceEpisode()
+    {
+        if (job.valid() || !nextEpisode)
+            return;
+        diagnostics::log("video", "next_episode");
+        requestedSubtitle = -1;
+        finishVideo();
+        auto episode = std::move(*nextEpisode);
+        videoStream.reset();
+        openTitle(episode);
+        playEpisodeOnReady = job.valid();
+    }
+
+    const jellyfin::MediaVersion* currentVideoVersion() const
+    {
+        return media && mediaVersion < media->versions.size() ? &media->versions[mediaVersion] : nullptr;
+    }
+
+    double videoDuration() const
+    {
+        return media && media->runtimeSeconds > 0 ? media->runtimeSeconds : selected.runtimeSeconds;
     }
 
     void playVideo()
     {
-        try {
-            const auto* version = media && !media->versions.empty() ? &media->versions[mediaVersion] : nullptr;
-            videoStream = jellyfin::videoSource(session, selected, version, preferences.audio, preferences.subtitles);
-            screen = Screen::Video;
-            dirty = true;
-        } catch (const jellyfin::Error& error) {
-            message = localizeError(error.what());
-            detailsFocus = "play-video";
-            dirty = true;
+        if (job.valid())
+            return;
+        requestedSubtitle = -1;
+        externalSubtitle.clear();
+        videoOptions = {};
+        videoOptions.videoBitrate = preferences.videoBitrate;
+        if (selectedHomeTile == "home-resume-" + selected.id) {
+            videoOptions.startSeconds = selected.playbackPositionSeconds;
+            if (const double duration = videoDuration(); duration > 0)
+                videoOptions.startSeconds = std::min(videoOptions.startSeconds, std::max(0.0, duration - 1));
         }
+        diagnostics::log("video", "start_requested", videoOptions.videoBitrate);
+        videoStartPaused = false;
+        videoFallbackAttempted = false;
+        videoReported = false;
+        videoFinished = false;
+        std::optional<jellyfin::MediaVersion> version;
+        if (const auto* current = currentVideoVersion())
+            version = *current;
+        run(Operation::PrepareVideo, "video/opening"_i18n,
+            [connection = session, item = selected, version = std::move(version), options = videoOptions,
+             audio = preferences.audio, subtitles = preferences.subtitles](Reply& reply) {
+                auto startupOptions = options;
+                if (version) {
+                    if (const auto index = jellyfin::preferredTextSubtitle(*version, subtitles)) {
+                        try {
+                            reply.textSubtitle = jellyfin::textSubtitle(connection, item, *version, *index);
+                            if (!reply.textSubtitle.empty()) {
+                                reply.textSubtitleIndex = index;
+                                startupOptions.subtitleIndex = index;
+                                startupOptions.separateSubtitle = true;
+                            }
+                        } catch (const jellyfin::Error& error) {
+                            diagnostics::log("video", "text_subtitle_request_failed", error.status);
+                        }
+                    }
+                }
+                reply.videoSource = jellyfin::negotiateVideoSource(connection, item, version ? &*version : nullptr,
+                                                                  audio, subtitles, startupOptions);
+            });
+    }
+
+    void sendPlayback(jellyfin::PlaybackEvent event, std::optional<double> lastPosition = {})
+    {
+        if (!video || !videoStream)
+            return;
+        nextPlaybackReport = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        try {
+            playbackJob = std::async(std::launch::async,
+                [previous = playbackJob, connection = session, item = selected, source = *videoStream,
+                 position = lastPosition.value_or(video->position()), paused = video->isPaused(),
+                 options = videoOptions, event] {
+                    if (previous.valid())
+                        previous.wait();
+                    try {
+                        jellyfin::reportVideoPlayback(connection, item, source, event, position, paused, options);
+                    } catch (const jellyfin::Error& error) {
+                        diagnostics::log("video", "report_failed", error.status);
+                    }
+                }).share();
+        } catch (const std::exception&) {
+            diagnostics::log("video", "report_worker_failed");
+        }
+    }
+
+    void finishVideo(std::optional<double> lastPosition = {})
+    {
+        if (!videoReported)
+            return;
+        sendPlayback(jellyfin::PlaybackEvent::Stop, lastPosition);
+        videoReported = false;
+        videoFinished = true;
+        refreshAfterPlayback = true;
+    }
+
+    void subtitleRequestFailed()
+    {
+        auto* dialog = new Dialog("video/text_subtitle_failed"_i18n);
+        dialog->addButton("hints/ok"_i18n, [] {});
+        dialog->open();
+    }
+
+    void finishSubtitleRequest()
+    {
+        if (!subtitleJob.valid() || subtitleJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        if (requestedSubtitle >= 0 && screen == Screen::Video &&
+            !video->isPlaying() && !video->isEnded() && !video->isFailed())
+            return;
+        const int index = std::exchange(requestedSubtitle, -1);
+        try {
+            auto text = subtitleJob.get();
+            if (index < 0 || screen != Screen::Video || !videoStream)
+                return;
+            auto options = videoOptions;
+            options.subtitleIndex = index;
+            options.separateSubtitle = true;
+            const bool burned = !videoStream->directPlay && !videoOptions.separateSubtitle &&
+                videoStream->subtitleIndex.value_or(-1) >= 0;
+            const bool applied = burned ? restartVideo(options, video->position(), video->isPaused())
+                                        : video->setExternalSubtitle(text);
+            if (!applied) {
+                subtitleRequestFailed();
+                return;
+            }
+            videoOptions = options;
+            externalSubtitle = std::move(text);
+            if (const auto* version = currentVideoVersion()) {
+                const auto track = std::ranges::find(version->subtitles, index, &jellyfin::MediaTrack::index);
+                if (track != version->subtitles.end() && !track->language.empty() &&
+                    track->language != "und" && track->language.size() <= 64) {
+                    preferences.subtitles = track->language;
+                    savePreferences();
+                }
+            }
+        } catch (const std::exception&) {
+            if (index >= 0 && screen == Screen::Video)
+                subtitleRequestFailed();
+        }
+    }
+
+    void seekVideo(double target)
+    {
+        if (!video || !videoStream)
+            return;
+        if (!video->seekTo(target))
+            restartVideo(videoOptions, target, video->isPaused());
+    }
+
+    bool restartVideo(jellyfin::VideoOptions options, double position, bool paused)
+    {
+        try {
+            options.startSeconds = position;
+            auto stream = jellyfin::videoSource(session, selected, currentVideoVersion(),
+                                                preferences.audio, preferences.subtitles, options);
+            const double lastPosition = video ? video->position() : 0;
+            if (!video || !video->reload(stream.url, stream.authorization, position, paused)) {
+                diagnostics::log("video", "restart_not_queued");
+                return false;
+            }
+            finishVideo(lastPosition);
+            videoFinished = false;
+            videoStream = std::move(stream);
+            videoOptions = options;
+            videoStartPaused = paused;
+            return true;
+        } catch (const jellyfin::Error& error) {
+            diagnostics::log("video", "restart_failed", error.status);
+            auto* dialog = new Dialog(localizeError(error.what()));
+            dialog->addButton("hints/ok"_i18n, [] {});
+            dialog->open();
+            return false;
+        }
+    }
+
+    void videoSetting(VideoSetting setting)
+    {
+        if (!video)
+            return;
+        if (setting == VideoSetting::NextEpisode) {
+            advanceEpisode();
+            return;
+        }
+        if (setting == VideoSetting::Replay) {
+            restartVideo(videoOptions, 0, false);
+            return;
+        }
+        if (setting == VideoSetting::Retry) {
+            restartVideo(videoOptions, video->position(), false);
+            return;
+        }
+        if (setting == VideoSetting::SeekBack || setting == VideoSetting::SeekForward) {
+            const double position = video->position();
+            const bool forward = setting == VideoSetting::SeekForward;
+            double target = std::max(0.0, position + (forward ? 5 : -5));
+            if (const double duration = videoDuration(); duration > 0)
+                target = std::min(target, std::max(0.0, duration - 1));
+            const double distance = forward ? target - position : position - target;
+            if (distance > 0.01) {
+                diagnostics::log("video", "seek_requested", static_cast<long>(target));
+                seekVideo(target);
+            }
+            return;
+        }
+
+        std::string title;
+        std::vector<std::string> labels;
+        std::vector<std::optional<int>> values;
+        std::optional<int> current;
+        const auto* version = currentVideoVersion();
+        const bool quality = setting == VideoSetting::Quality;
+        const bool subtitles = setting == VideoSetting::Subtitles;
+        if (quality) {
+            title = "video/quality"_i18n;
+            labels = bitrateChoices();
+            values.assign(Preferences::videoBitrates.begin(), Preferences::videoBitrates.end());
+            current = videoOptions.videoBitrate;
+        } else {
+            title = subtitles ? "app/subtitles"_i18n : "app/audio"_i18n;
+            current = subtitles ? videoOptions.subtitleIndex : videoOptions.audioIndex;
+            if (videoStream && videoStream->directPlay && !(subtitles && videoOptions.separateSubtitle)) {
+                const int active = video->activeTrack(subtitles);
+                if (active >= 0 || subtitles)
+                    current = active;
+            }
+            const auto& language = subtitles ? preferences.subtitles : preferences.audio;
+            labels.push_back(language.empty() ? "app/server_default"_i18n
+                : language == "off" ? "app/off"_i18n : getStr("video/preferred_track", language));
+            values.push_back(std::nullopt);
+            if (subtitles && language != "off") {
+                labels.push_back("app/off"_i18n);
+                values.push_back(-1);
+            }
+            if (version) {
+                for (const auto& track : subtitles ? version->subtitles : version->audio) {
+                    if (track.index < 0)
+                        continue;
+                    labels.push_back(mediaTrackLabel(track));
+                    values.push_back(track.index);
+                }
+            }
+        }
+        if (setting == VideoSetting::Audio && values.size() == 1) {
+            auto* dialog = new Dialog("app/no_tracks"_i18n);
+            dialog->addButton("hints/ok"_i18n, [] {});
+            dialog->open();
+            return;
+        }
+        const auto selection = std::ranges::find(values, current);
+        const int selectedIndex = selection == values.end() ? 0 : static_cast<int>(selection - values.begin());
+        auto* menu = new Dropdown(title, labels, {}, selectedIndex,
+            [this, values = std::move(values), current, setting](int index) {
+            const auto value = values[index];
+            if (!video || !videoStream || value == current)
+                return;
+            auto options = videoOptions;
+            if (setting == VideoSetting::Quality) {
+                options.videoBitrate = *value;
+                diagnostics::log("video", "bitrate_change", *value);
+            } else if (setting == VideoSetting::Subtitles) {
+                options.subtitleIndex = value;
+                diagnostics::log("video", "subtitle_change");
+            } else {
+                options.audioIndex = value;
+                diagnostics::log("video", "audio_change");
+            }
+            const bool subtitles = setting == VideoSetting::Subtitles;
+            bool nativeSubtitleSelected = false;
+            if (subtitles) {
+                requestedSubtitle = -1;
+                options.separateSubtitle = false;
+                if (value && *value < 0 && videoOptions.separateSubtitle && video->clearExternalSubtitle()) {
+                    externalSubtitle.clear();
+                    videoOptions = options;
+                    preferences.subtitles = "off";
+                    savePreferences();
+                    return;
+                }
+                if (const auto* version = currentVideoVersion()) {
+                    const auto index = value ? value : jellyfin::preferredTextSubtitle(*version, preferences.subtitles);
+                    const auto track = index ? std::ranges::find(version->subtitles, *index, &jellyfin::MediaTrack::index)
+                                             : version->subtitles.end();
+                    if (track != version->subtitles.end() && jellyfin::isTextSubtitle(*track)) {
+                        nativeSubtitleSelected = videoStream->directPlay && video->selectTrack(true, *index);
+                    }
+                    if (track != version->subtitles.end() && jellyfin::isTextSubtitle(*track) && !nativeSubtitleSelected) {
+                        if (subtitleJob.valid()) {
+                            subtitleRequestFailed();
+                            return;
+                        }
+                        try {
+                            subtitleJob = std::async(std::launch::async,
+                                [connection = session, item = selected, version = *version, index = *index] {
+                                    return jellyfin::textSubtitle(connection, item, version, index);
+                                });
+                            requestedSubtitle = *index;
+                        } catch (const std::exception&) {
+                            subtitleRequestFailed();
+                        }
+                        return;
+                    }
+                }
+            }
+            const auto localTrack = value ? value :
+                subtitles ? videoStream->defaultSubtitleIndex : videoStream->defaultAudioIndex;
+            if (nativeSubtitleSelected ||
+                (setting != VideoSetting::Quality && localTrack && video->selectTrack(subtitles, *localTrack))) {
+                videoOptions = options;
+            } else if (!restartVideo(options, video->position(), video->isPaused())) {
+                return;
+            }
+            if (subtitles)
+                externalSubtitle.clear();
+            if (setting == VideoSetting::Quality) {
+                preferences.videoBitrate = *value;
+            } else if (value) {
+                const bool subtitles = setting == VideoSetting::Subtitles;
+                auto& preference = subtitles ? preferences.subtitles : preferences.audio;
+                if (subtitles && *value == -1) {
+                    preference = "off";
+                } else if (const auto* version = currentVideoVersion()) {
+                    const auto& tracks = subtitles ? version->subtitles : version->audio;
+                    const auto track = std::ranges::find(tracks, *value, &jellyfin::MediaTrack::index);
+                    if (track == tracks.end() || track->language.empty() || track->language == "und" ||
+                        track->language.size() > 64)
+                        return;
+                    preference = track->language;
+                }
+            } else {
+                return;
+            }
+            savePreferences();
+        });
+        Application::pushActivity(new Activity(menu));
     }
 
     void back()
@@ -897,6 +1373,8 @@ private:
         message.clear();
         dirty = true;
         if (screen == Screen::Video) {
+            requestedSubtitle = -1;
+            finishVideo();
             videoStream.reset();
             screen = Screen::Details;
             detailsFocus = "play-video";
@@ -911,6 +1389,7 @@ private:
                 detailsFocus = "play-music";
             }
         } else if (screen == Screen::Details) {
+            playEpisodeOnReady = false;
             if (folders.empty()) {
                 homeFocus = std::exchange(selectedHomeTile, {});
                 screen = Screen::Home;
@@ -919,7 +1398,13 @@ private:
                 screen = Screen::Browse;
             }
         } else if (screen == Screen::Settings || screen == Screen::About) {
-            homeFocus = screen == Screen::Settings ? "settings" : "about";
+            if (screen == Screen::Settings) {
+                homeFocus = std::exchange(settingsReturnFocus, {});
+                if (homeFocus.empty())
+                    homeFocus = "settings";
+            } else {
+                homeFocus = "about";
+            }
             screen = Screen::Home;
         } else if (screen == Screen::Browse) {
             restoreItem = folders.back().id;
@@ -1127,11 +1612,14 @@ private:
     void homeShelf(Box* column, const char* id, const std::string& title, const std::string& empty,
                    const jellyfin::Shelf& shelf)
     {
-        auto* section = new Box(Axis::COLUMN);
+        const bool gallery = preferences.dashboardStyle == 3;
+        auto* section = gallery ? cadran::kit::card(false, false) : new Box(Axis::COLUMN);
         section->setId(std::string("home-shelf-") + id);
         section->setGap(10);
+        if (gallery)
+            section->setPadding(12);
         column->addView(section);
-        section->addView(cadran::kit::display(title, 22));
+        section->addView(cadran::kit::display(title, gallery ? 26 : 22));
 
         if (shelf.items.empty()) {
             section->addView(cadran::kit::label(shelf.unavailable ? "app/shelf_unavailable"_i18n : empty,
@@ -1197,14 +1685,37 @@ private:
 
     void dashboardProfile(Box* rail)
     {
+        const bool compact = preferences.sidebarCollapsed;
+        auto* brand = row(rail);
+        brand->setAlignItems(AlignItems::CENTER);
+        brand->setGap(4);
+        if (compact) {
+            brand->setJustifyContent(JustifyContent::CENTER);
+        } else {
+            auto* name = cadran::kit::display("Jellyfin NX", 17);
+            name->setGrow(1);
+            brand->addView(name);
+        }
+        auto* appVersion = cadran::kit::label(std::string("v") + AppVersion, 13, "cadran/text2");
+        appVersion->setId("dashboard-app-version");
+        appVersion->setSingleLine(true);
+        brand->addView(appVersion);
+
         auto* profile = row(rail);
+        profile->setId("dashboard-profile");
         profile->setGap(10);
-        if (preferences.sidebarCollapsed)
+        if (compact) {
             profile->setJustifyContent(JustifyContent::CENTER);
+        } else {
+            profile->setPadding(8);
+            profile->setCornerRadius(10);
+            profile->setThemeColor("backgroundColor", "cadran/surf2");
+        }
         profile->setAlignItems(AlignItems::CENTER);
         auto* avatar = new Image();
         avatar->setId("profile-avatar");
         avatar->setDimensions(42, 42);
+        avatar->setShrink(0);
         avatar->setCornerRadius(21);
         avatar->setScalingType(ImageScalingType::FILL);
         if (dashboard && PosterGallery::loadImage(avatar, dashboard->avatar)) {
@@ -1222,24 +1733,35 @@ private:
             profile->addView(fallback);
         }
 
-        if (preferences.sidebarCollapsed)
+        if (compact)
             return;
 
         auto* identity = new Box(Axis::COLUMN);
         identity->setGrow(1);
         identity->setShrink(1);
         profile->addView(identity);
-        label(identity, username, 19)->setSingleLine(true);
+        auto* profileName = label(identity, username, 18);
+        profileName->setId("dashboard-profile-name");
+        profileName->setSingleLine(true);
         auto* serverRow = row(identity);
         serverRow->setGap(5);
         serverRow->setAlignItems(AlignItems::CENTER);
         serverRow->addView(cadran::kit::icon("server", 15, "cadran/text2"));
-        const auto address = session.server.substr(session.server.find("://") + 3);
-        auto* serverName = label(serverRow, dashboard && !dashboard->serverName.empty() ? dashboard->serverName : address, 15);
+        auto address = session.server;
+        if (const auto scheme = address.find("://"); scheme != std::string::npos)
+            address.erase(0, scheme + 3);
+        auto* serverName = cadran::kit::label(dashboard && !dashboard->serverName.empty() ? dashboard->serverName : address,
+                                             15, "cadran/text2");
+        serverName->setId("dashboard-server-name");
         serverName->setShrink(1);
         serverName->setSingleLine(true);
-        if (dashboard && !dashboard->serverVersion.empty())
-            identity->addView(cadran::kit::label("Jellyfin " + dashboard->serverVersion, 14, "cadran/text2"));
+        serverRow->addView(serverName);
+        if (dashboard && !dashboard->serverVersion.empty()) {
+            auto* serverVersion = cadran::kit::label("Jellyfin " + dashboard->serverVersion, 13, "cadran/text2");
+            serverVersion->setId("dashboard-server-version");
+            serverVersion->setSingleLine(true);
+            identity->addView(serverVersion);
+        }
     }
 
     void heroBackdrop(Box* tile, const jellyfin::Item& item, const std::string& id)
@@ -1261,9 +1783,11 @@ private:
     {
         if (movies.empty())
             return;
-        auto* carousel = cadran::kit::card(false, false);
+        const bool spotlight = preferences.dashboardStyle == 2;
+        const bool cinematic = preferences.dashboardStyle != 0;
+        auto* carousel = spotlight ? new Box(Axis::COLUMN) : cadran::kit::card(false, false);
         carousel->setId("home-movie-carousel");
-        carousel->setPadding(10, 14, 12, 14);
+        carousel->setPadding(spotlight ? 0 : 10, spotlight ? 0 : 14, spotlight ? 0 : 12, spotlight ? 0 : 14);
         carousel->setGap(6);
         shelves->addView(carousel);
 
@@ -1292,24 +1816,28 @@ private:
             tile->setHideHighlightBackground(true);
             tile->setClipsToBounds(true);
             tile->setThemeColor("backgroundColor", "cadran/surf2");
-            tile->setAlignItems(AlignItems::CENTER);
-            tile->setPadding(12);
+            tile->setAlignItems(spotlight ? AlignItems::FLEX_END : AlignItems::CENTER);
+            tile->setPadding(spotlight ? 24 : 12);
             tile->setGap(18);
             tile->setVisibility(item.id == featuredMovie ? Visibility::VISIBLE : Visibility::GONE);
             carousel->addView(tile);
             slides.push_back(tile);
 
-            const bool cinematic = preferences.dashboardStyle == 1;
             if (cinematic) {
-                tile->setHeight(246);
+                tile->setHeight(spotlight ? 324 : preferences.dashboardStyle == 3 ? 196 : 246);
                 heroBackdrop(tile, item, "featured-backdrop-" + item.id);
             }
-            posters.addArtwork(tile, item, cinematic ? 126 : 104, cinematic ? 186 : 151,
-                               "featured-poster-" + item.id, tile);
+            if (!spotlight || item.backdropTag.empty()) {
+                const bool largePoster = preferences.dashboardStyle == 1;
+                posters.addArtwork(tile, item, largePoster ? 126 : 104, largePoster ? 186 : 151,
+                                   "featured-poster-" + item.id, tile);
+            }
             auto* copy = new Box(Axis::COLUMN);
             copy->setWidth(0);
             copy->setGrow(1);
             copy->setGap(5);
+            if (spotlight)
+                copy->setMaxWidthPercentage(72);
             tile->addView(copy);
             const auto text = [copy, cinematic](const std::string& value, float size, bool title) {
                 auto* view = title ? cadran::kit::display(value, size) : cadran::kit::label(value, size, "cadran/text2");
@@ -1320,7 +1848,7 @@ private:
             };
             if (item.year)
                 text(std::to_string(item.year), 16, false);
-            text(item.name, cinematic ? 32 : 27, true)->setSingleLine(true);
+            text(item.name, spotlight ? 42 : cinematic ? 32 : 27, true)->setSingleLine(true);
             if (!item.overview.empty()) {
                 auto* summary = text(item.overview, 18, false);
                 summary->setMaxHeight(51);
@@ -1345,7 +1873,7 @@ private:
         displayPosition(activeIndex);
         if (slides.size() < 2)
             return;
-        const auto move = [this, slides, displayPosition](int delta) {
+        const auto move = [this, slides, displayPosition](int delta, bool focusSlide) {
             if (job.valid())
                 return false;
             const auto previous = std::ranges::find_if(slides, [](View* view) {
@@ -1358,17 +1886,18 @@ private:
             slides[next]->setVisibility(Visibility::VISIBLE);
             featuredMovie = slides[next]->getId().substr(sizeof("home-featured-") - 1);
             displayPosition(next);
-            Application::giveFocus(slides[next]);
+            if (focusSlide)
+                Application::giveFocus(slides[next]);
             return true;
         };
-        auto* prev = button(header, "home-featured-prev", "‹", [move] { move(-1); });
-        auto* next = button(header, "home-featured-next", "›", [move] { move(1); });
+        auto* prev = button(header, "home-featured-prev", "‹", [move] { move(-1, false); });
+        auto* next = button(header, "home-featured-next", "›", [move] { move(1, false); });
         prev->setAccessibilityLabel("app/featured_previous"_i18n);
         next->setAccessibilityLabel("app/featured_next"_i18n);
         for (size_t i = 0; i < slides.size(); ++i) {
-            slides[i]->registerAction("", BUTTON_NAV_RIGHT, [move](View*) { return move(1); }, true);
+            slides[i]->registerAction("", BUTTON_NAV_RIGHT, [move](View*) { return move(1, true); }, true);
             if (i > 0)
-                slides[i]->registerAction("", BUTTON_NAV_LEFT, [move](View*) { return move(-1); }, true);
+                slides[i]->registerAction("", BUTTON_NAV_LEFT, [move](View*) { return move(-1, true); }, true);
         }
     }
 
@@ -1389,9 +1918,6 @@ private:
         rail->setGap(compact ? 5 : 8);
         layout->addView(rail);
 
-        dashboardRailItem(rail, "toggle-sidebar", sidebarAction(),
-                          preferences.sidebarCollapsed ? "chevron-right" : "chevron-left",
-                          [this] { toggleSidebar(); });
         dashboardProfile(rail);
 
         if (!compact) {
@@ -1399,18 +1925,24 @@ private:
             cadran::kit::set_kicker(title, "app/libraries"_i18n);
             rail->addView(title);
         }
-        auto* libraries = scroll(rail, ScrollingBehavior::NATURAL);
+        auto* libraries = scroll(rail);
         libraries->getParent()->setAccessibilityLabel("app/libraries"_i18n);
         libraries->getParent()->setFocusable(!libraryPage.items.empty());
         libraries->setPadding(4, compact ? 2 : 8, 4, compact ? 2 : 4);
         libraries->setGap(0);
-        const auto addLibrary = [this, libraries](const jellyfin::Item& item) {
+        View* lastLibrary = nullptr;
+        const auto addLibrary = [this, libraries, &lastLibrary](const jellyfin::Item& item) {
             auto* tile = dashboardRailItem(libraries, "library-" + item.id, item.name, libraryIcon(item), [this, item] {
                 selectedHomeTile.clear();
                 openFolder(item);
             });
             if (!preferred || item.id == restoreItem)
                 preferred = tile;
+            if (lastLibrary) {
+                lastLibrary->setCustomNavigationRoute(FocusDirection::DOWN, tile);
+                tile->setCustomNavigationRoute(FocusDirection::UP, lastLibrary);
+            }
+            lastLibrary = tile;
         };
         if (preferences.groupLibraries) {
             std::map<std::string, std::vector<const jellyfin::Item*>> groups;
@@ -1430,19 +1962,20 @@ private:
         }
         restoreItem.clear();
 
-        dashboardRailItem(rail, "settings", "app/settings"_i18n, "settings", [this] {
-            message.clear();
-            screen = Screen::Settings;
-            dirty = true;
-        });
-        dashboardRailItem(rail, "about", "app/about"_i18n, "info", [this] {
+        auto* settings = dashboardRailItem(rail, "settings", "app/settings"_i18n, "settings", [this] { openSettings(); });
+        auto* about = dashboardRailItem(rail, "about", "app/about"_i18n, "info", [this] {
             message.clear();
             screen = Screen::About;
             dirty = true;
         });
-        if (!compact)
-            rail->addView(cadran::kit::label(std::string("Jellyfin NX  v") + AppVersion, 14, "cadran/text2"));
-
+        if (lastLibrary) {
+            lastLibrary->setCustomNavigationRoute(FocusDirection::DOWN, settings);
+            settings->setCustomNavigationRoute(FocusDirection::UP, lastLibrary);
+        } else if (!preferred) {
+            preferred = settings;
+        }
+        settings->setCustomNavigationRoute(FocusDirection::DOWN, about);
+        about->setCustomNavigationRoute(FocusDirection::UP, settings);
         auto* dashboardPane = new Box(Axis::COLUMN);
         dashboardPane->setGrow(1);
         dashboardPane->setShrink(1);
@@ -1484,16 +2017,25 @@ private:
             shelves->setPadding(8, 8, 16, 8);
             shelves->setGap(24);
             posters.setViewport(static_cast<ScrollingFrame*>(shelves->getParent()), true);
-            if (preferences.dashboardSections & 1)
+            const bool gallery = preferences.dashboardStyle == 3;
+            const auto latest = [this, shelves] {
+                if (preferences.dashboardSections & 8) {
+                    homeShelf(shelves, "recent-movies", "app/recent_movies"_i18n, "app/recent_movies_empty"_i18n, dashboard->movies);
+                    homeShelf(shelves, "recent-series", "app/recent_series"_i18n, "app/recent_series_empty"_i18n, dashboard->series);
+                }
+            };
+            if (gallery)
+                latest();
+            else if (preferences.dashboardSections & 1)
                 homeMovieCarousel(shelves, dashboard->movies.items);
             if (preferences.dashboardSections & 2)
                 homeShelf(shelves, "resume", "app/continue_watching"_i18n, "app/continue_empty"_i18n, dashboard->resume);
             if (preferences.dashboardSections & 4)
                 homeShelf(shelves, "next-up", "app/next_up"_i18n, "app/next_up_empty"_i18n, dashboard->nextUp);
-            if (preferences.dashboardSections & 8) {
-                homeShelf(shelves, "recent-movies", "app/recent_movies"_i18n, "app/recent_movies_empty"_i18n, dashboard->movies);
-                homeShelf(shelves, "recent-series", "app/recent_series"_i18n, "app/recent_series_empty"_i18n, dashboard->series);
-            }
+            if (!gallery)
+                latest();
+            else if (preferences.dashboardSections & 1)
+                homeMovieCarousel(shelves, dashboard->movies.items);
             if (preferences.dashboardSections == 0)
                 label(shelves, "app/dashboard_empty"_i18n, 18);
         }
@@ -1870,6 +2412,10 @@ private:
         actions->setMarginTop(8);
         auto* play = button(actions, "play-video", "app/play"_i18n, [this] { playVideo(); }, true);
         play->updateActionHint(BUTTON_A, "app/play"_i18n);
+        if (job.valid())
+            play->setState(ButtonState::DISABLED);
+        if (nextEpisode)
+            iconButton(actions, "next-episode", "video/next_episode"_i18n, "\uE044", [this] { advanceEpisode(); });
         downloadButton(actions);
         if (media && !media->versions.empty()) {
             const auto& version = media->versions[mediaVersion];
@@ -1899,7 +2445,14 @@ private:
 
         auto* list = scroll(body, ScrollingBehavior::NATURAL);
         list->setPadding(2, 12, 12, 2);
-        list->getParent()->setAccessibilityLabel(showMediaDetails ? "app/media_tracks_a11y"_i18n : "app/overview_a11y"_i18n);
+        auto* viewport = static_cast<ScrollingFrame*>(list->getParent());
+        viewport->setAccessibilityLabel(showMediaDetails ? "app/media_tracks_a11y"_i18n : "app/overview_a11y"_i18n);
+        viewport->registerAction("", BUTTON_NAV_UP, [viewport](View*) {
+            if (Application::getCurrentFocus() != viewport || viewport->getContentOffsetY() <= 0.01f)
+                return false;
+            viewport->setContentOffsetY(0, false);
+            return true;
+        }, true);
         if (showMediaDetails) {
             if (media && !media->versions.empty())
                 mediaPanel(list);
@@ -2009,7 +2562,7 @@ private:
             options.push_back("app/off"_i18n);
         }
         for (const auto& track : tracks) {
-            if (!track.language.empty() && track.language.size() <= 64 &&
+            if (track.index >= 0 && !track.language.empty() && track.language != "und" && track.language.size() <= 64 &&
                 std::find(languages.begin(), languages.end(), track.language) == languages.end()) {
                 languages.push_back(track.language);
                 options.push_back(track.language);
@@ -2038,21 +2591,26 @@ private:
             view->setState(ButtonState::DISABLED);
     }
 
+    std::string mediaTrackLabel(const jellyfin::MediaTrack& track)
+    {
+        const auto language = track.language.empty() || track.language == "und"
+            ? "app/unknown_language"_i18n : track.language;
+        auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
+        if (!track.codec.empty())
+            description += " · " + track.codec;
+        if (track.channels > 0)
+            description += " · " + (track.channels == 6 ? "5.1" : track.channels == 8 ? "7.1" :
+                getStr("app/audio_channels", track.channels));
+        return description;
+    }
+
     void trackList(Box* list, const std::string& title, const std::vector<jellyfin::MediaTrack>& tracks)
     {
         list->addView(cadran::kit::display(title, 23));
         if (tracks.empty())
             list->addView(cadran::kit::label("app/no_tracks"_i18n, 17, "cadran/text2"));
-        for (const auto& track : tracks) {
-            const auto language = track.language.empty() ? "app/unknown_language"_i18n : track.language;
-            auto description = track.title.empty() || track.title == track.language ? language : track.title + " · " + language;
-            if (!track.codec.empty())
-                description += " · " + track.codec;
-            if (track.channels > 0)
-                description += " · " + (track.channels == 6 ? "5.1" : track.channels == 8 ? "7.1" :
-                    getStr("app/audio_channels", track.channels));
-            list->addView(cadran::kit::label(description, 17, "cadran/text2"));
-        }
+        for (const auto& track : tracks)
+            list->addView(cadran::kit::label(mediaTrackLabel(track), 17, "cadran/text2"));
     }
 
     void settingsToggle(Box* card, const std::string& id, const std::string& title, bool& setting)
@@ -2077,7 +2635,8 @@ private:
     void dashboardSettings(Box* card)
     {
         choice(card, "dashboard-style", "app/dashboard_style"_i18n,
-               {"app/dashboard_classic"_i18n, "app/dashboard_cinematic"_i18n}, preferences.dashboardStyle, [this](int index) {
+               {"app/dashboard_classic"_i18n, "app/dashboard_cinematic"_i18n, "app/dashboard_spotlight"_i18n,
+                "app/dashboard_poster_gallery"_i18n}, preferences.dashboardStyle, [this](int index) {
             preferences.dashboardStyle = index;
             settingsFocus = "dashboard-style";
             savePreferences();
@@ -2171,8 +2730,46 @@ private:
         }
     }
 
-    void subtitleSettings(Box* card)
+    void playerLanguageSetting(Box* card, const char* id, bool subtitles)
     {
+        auto& preference = subtitles ? preferences.subtitles : preferences.audio;
+        std::vector<std::string> values{""};
+        std::vector<std::string> labels{"app/server_default"_i18n};
+        if (subtitles) {
+            values.push_back("off");
+            labels.push_back("app/off"_i18n);
+        }
+        for (const auto& [code, name] : mediaLanguages) {
+            values.emplace_back(code);
+            labels.emplace_back(name);
+        }
+        if (std::ranges::find(values, preference) == values.end()) {
+            values.push_back(preference);
+            labels.push_back(preference);
+        }
+        const auto current = std::ranges::find(values, preference) - values.begin();
+        choice(card, id, subtitles ? "app/preferred_subtitles"_i18n : "app/preferred_audio"_i18n,
+               labels, current, [this, id, &preference, values = std::move(values)](int index) {
+            preference = values[index];
+            settingsFocus = id;
+            savePreferences();
+            dirty = true;
+        });
+    }
+
+    void playerSettings(Box* card)
+    {
+        const auto quality = std::ranges::find(Preferences::videoBitrates, preferences.videoBitrate) -
+            Preferences::videoBitrates.begin();
+        choice(card, "default-bitrate", "video/default_bitrate"_i18n, bitrateChoices(), quality, [this](int index) {
+            preferences.videoBitrate = Preferences::videoBitrates[index];
+            settingsFocus = "default-bitrate";
+            savePreferences();
+            dirty = true;
+        });
+        playerLanguageSetting(card, "player-audio-language", false);
+        playerLanguageSetting(card, "player-subtitle-language", true);
+        card->addView(cadran::kit::label("app/player_language_hint"_i18n, 16, "cadran/text2"));
         constexpr std::array sizes{20, 30, 40, 48};
         const auto index = std::ranges::find(sizes, preferences.subtitleSize) - sizes.begin();
         choice(card, "subtitle-size", "app/subtitle_size"_i18n, {"20", "30", "40", "48"},
@@ -2350,7 +2947,7 @@ private:
         category(SettingsPage::Dashboard, "settings-dashboard", "app/dashboard_settings"_i18n, "home");
         category(SettingsPage::Libraries, "settings-libraries", "app/libraries"_i18n, "folder");
         category(SettingsPage::Downloads, "settings-downloads", "app/downloads"_i18n, "folder");
-        category(SettingsPage::Subtitles, "settings-subtitles", "app/subtitles"_i18n, "language");
+        category(SettingsPage::Player, "settings-player", "app/settings_player"_i18n, "tv");
         category(SettingsPage::Account, "settings-account", "app/settings_account"_i18n, "user");
         category(SettingsPage::Updates, "settings-updates", "app/updates"_i18n, "server");
 
@@ -2420,7 +3017,7 @@ private:
             }
             case SettingsPage::Dashboard: dashboardSettings(card); break;
             case SettingsPage::Downloads: downloadsSettings(card); break;
-            case SettingsPage::Subtitles: subtitleSettings(card); break;
+            case SettingsPage::Player: playerSettings(card); break;
             case SettingsPage::Updates: updateSettings(card); break;
             case SettingsPage::Libraries: {
                 auto* pageSize = cell(card, "page-size", "app/titles_per_page"_i18n, std::to_string(preferences.pageSize), [this] {
@@ -2474,9 +3071,15 @@ private:
 
     void render()
     {
+        if (loggedScreen != screen) {
+            diagnostics::log("screen", screenNames[static_cast<size_t>(screen)]);
+            loggedScreen = screen;
+        }
         dirty = false;
         preferred = nullptr;
         music = nullptr;
+        if (video)
+            video->stop();
         video = nullptr;
         downloadLabel = nullptr;
         railCaption = nullptr;
@@ -2494,8 +3097,10 @@ private:
         body->clearViews();
         body->setAlignItems(AlignItems::STRETCH);
         body->setJustifyContent(JustifyContent::FLEX_START);
-        if (screen == Screen::Video)
-            body->setPadding(12, 24, 12, 24);
+        const bool fullscreen = screen == Screen::Video;
+        frame->setFooterVisibility(fullscreen || AppletFrame::HIDE_BOTTOM_BAR ? Visibility::GONE : Visibility::VISIBLE);
+        if (fullscreen)
+            body->setPadding(0);
         else if (screen == Screen::Home)
             body->setPadding(16, 32, 16, 32);
         else
@@ -2507,7 +3112,12 @@ private:
             case Screen::Details: detailsScreen(); break;
             case Screen::Video:
                 video = new VideoPlayer(videoStream->url, videoStream->authorization, selected.name,
-                                        preferences.audio, preferences.subtitles);
+                                        preferences.audio, preferences.subtitles, videoOptions.startSeconds,
+                                        videoDuration(),
+                                        [this](VideoSetting setting) { videoSetting(setting); }, videoStartPaused,
+                                        nextEpisode.has_value(), videoStream->directPlay,
+                                        [this](double target) { seekVideo(target); });
+                video->setSubtitleStyle(preferences.subtitleSize, preferences.subtitleBackground);
                 video->setGrow(1);
                 body->addView(video);
                 preferred = video->getDefaultFocus();
@@ -2542,6 +3152,7 @@ private:
         frame->updateActionHint(BUTTON_B, "app/back"_i18n);
         frame->updateActionHint(BUTTON_LB, "app/previous_page"_i18n);
         frame->updateActionHint(BUTTON_RB, "app/next_page"_i18n);
+        frame->updateActionHint(BUTTON_RT, "video/next_episode"_i18n);
         frame->updateActionHint(BUTTON_START, "hints/exit"_i18n);
         frame->updateActionHint(BUTTON_Y, sidebarAction());
         frame->setActionHidden(BUTTON_Y, screen != Screen::Home);
@@ -2550,6 +3161,9 @@ private:
                                   (!job.valid() || (screen == Screen::Details && operation == Operation::Details)));
         frame->setActionAvailable(BUTTON_LB, canTurnPage(-1));
         frame->setActionAvailable(BUTTON_RB, canTurnPage(1));
+        const bool canAdvance = screen == Screen::Details && nextEpisode && !job.valid();
+        frame->setActionHidden(BUTTON_RT, !canAdvance);
+        frame->setActionAvailable(BUTTON_RT, canAdvance);
         const auto stack = Application::getActivitiesStack();
         if (!stack.empty() && stack.back()->getContentView() == frame)
             Application::giveFocus(preferred ? preferred : body);
@@ -2563,10 +3177,19 @@ int main(int argc, char** argv)
 int main()
 #endif
 {
-    if (!Application::init())
+#ifdef __SWITCH__
+    diagnostics::start("sdmc:/switch/jellyfin_nx");
+#endif
+    diagnostics::log("app", "startup");
+    diagnostics::log("version", AppVersion);
+    if (!Application::init()) {
+        diagnostics::log("app", "ui_init_failed");
         return EXIT_FAILURE;
+    }
 
-    const bool networkReady = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+    const auto curlStatus = curl_global_init(CURL_GLOBAL_DEFAULT);
+    const bool networkReady = curlStatus == CURLE_OK;
+    diagnostics::log("app", networkReady ? "network_ready" : "network_init_failed", curlStatus);
     Application::createWindow("Jellyfin NX");
     Application::setGlobalQuit(true);
 
@@ -2582,12 +3205,14 @@ int main()
         app.tick();
 
     app.wait();
+    diagnostics::log("app", "shutdown");
 #ifdef __SWITCH__
     if (const auto& staged = app.stagedUpdate(); staged && argc > 0) {
         romfsExit();
         try {
             update::installStaged(*staged, launchPath);
         } catch (const std::exception& error) {
+            diagnostics::log("app", "update_install_failed");
             std::fprintf(stderr, "%s\n", error.what());
             curl_global_cleanup();
             return EXIT_FAILURE;

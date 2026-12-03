@@ -1,6 +1,8 @@
 {
   "Choose a completed download to delete.": "Choose a completed download to delete.",
   "Choose a playable Jellyfin video.": "Choose a playable Jellyfin video.",
+  "Invalid Jellyfin playback bitrate or starting position.": "Invalid Jellyfin playback bitrate or starting position.",
+  "The selected media track is unavailable.": "The selected media track is unavailable.",
   "Choose a valid music track.": "Choose a valid music track.",
   "Choose an individual media file to download.": "Choose an individual media file to download.",
   "Could not create the downloads folder on the SD card.": "Could not create the downloads folder on the SD card.",

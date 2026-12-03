@@ -40,17 +40,26 @@ resources bundled inside it.
    password with the masked keyboard, then select **Sign in**. Leave the
    password blank if your Jellyfin account has no password.
 3. Home shows your Jellyfin profile, server, and libraries in the sidebar.
-   Press **Y** or select the sidebar arrow to switch between the full sidebar
-   and a compact icon rail. The app remembers your choice.
+   Press **Y** to switch between the full sidebar and a compact icon rail.
+   The app remembers your choice. Select **Settings** at the bottom of the
+   sidebar or click both sticks (**L3 + R3**) to open it from the dashboard.
    Use **Search** to find titles across your libraries. Explore the featured
    movie carousel, Continue Watching, Next Up, and the latest movies and series.
 4. Open a library to browse posters with **Search**, **Sort by**, and **L/R**
    page navigation. A show opens with season posters and cast. Open a season to
    see a list of episode thumbnails and watch status. **B** goes up a level.
 5. Movie and episode details show available ratings, cast, and file specs.
-   Select **Play** for a Jellyfin H.264/AAC stream capped at 720p. The player
-   can pause, resume, and replay. The audio and subtitle preferences apply
-   when Jellyfin has a matching track.
+   Select **Play** for fullscreen playback. Controls hide during playback.
+   Press **X** or tap the video to show them, **A** to play or pause, or **B**
+   to return to details. **ZR** plays the next episode from episode details or
+   the player. Press **L/R** or use the seek icons to jump 5 seconds. The
+   headphones, CC, and sliders icons open Audio, Subtitles, and Bitrate at
+   your current position. Use the timeline for larger jumps. Bitrate offers
+   Auto, Original, and four fixed rates. Original tries Direct Play for
+   compatible files and uses the server stream when necessary. Direct Play
+   supports in-place seeking and track changes when those tracks are available.
+   Local subtitle tracks use the size and background selected in Player settings.
+   Playback progress is saved to Jellyfin for Continue Watching.
    Use the watch and favorite actions to update Jellyfin. When Jellyfin provides
    a remote trailer, **Trailer** shows a QR code to open it on a phone.
 6. Select **Download** for the original video or a Jellyfin transcode capped at
@@ -58,11 +67,14 @@ resources bundled inside it.
    **Downloads** settings panel shows SD usage and can delete selected files.
    A track's **Play** button opens the music
    player with cover art, a waveform, and synced lyrics when Jellyfin provides
-   them from an LRC file. The player buffers up to 24 MiB of MP3 audio per track.
-7. Open **Settings** to choose a Classic or Cinematic dashboard, show or hide
-   sections, adjust shelf sizes, change the title bar, theme, and background, or enable
-   the poster screensaver. **Subtitles** saves size and opacity preferences
-   and previews them. The compatibility stream uses Jellyfin's subtitle rendering.
+   them from an LRC file. The player buffers up to 24 MiB of 48 kHz MP3 per
+   track and uses the original audio when it fits that format.
+7. Open **Settings** to choose Classic, Cinematic, Spotlight, or Poster Gallery,
+   show or hide sections, adjust shelf sizes, change the title bar, theme, and
+   background, or enable the poster screensaver. **Player** saves default
+   bitrate, audio and subtitle languages, and the subtitle style preview.
+   Changes to bitrate or track language during playback carry into the next
+   episode. Burned-in subtitles use Jellyfin's rendering.
    Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
@@ -71,6 +83,15 @@ token to `/switch/jellyfin_nx/session.json` on the SD card. It restores the
 session when relaunched. The password is never saved. Keep the session file
 private since it grants access to your Jellyfin account. Signing out removes
 the file and asks Jellyfin to revoke the token.
+
+### Troubleshooting
+
+On Switch, Jellyfin NX writes to `/switch/jellyfin_nx/jellyfin-nx.log` on the SD
+card. It records startup, navigation, network failures, and playback changes
+with UTC timestamps and diagnostic codes. It keeps the current log and one
+previous log, each capped at 256 KiB. After reproducing a problem, copy the
+log from the SD card or retrieve it over FTP. The log omits credentials,
+server URLs, account names, and media titles.
 HTTPS verifies the certificate and hostname. The NRO includes the
 [Let's Encrypt ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/)
 for Switch firmware whose trust store lacks them.

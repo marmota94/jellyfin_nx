@@ -15,7 +15,7 @@ add_subdirectory("${AURORE_LIBRARY}" aurore)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MIXER REQUIRED SDL2_mixer)
 pkg_check_modules(MPV REQUIRED mpv)
-add_executable(jellyfin_nx source/main.cpp source/jellyfin.cpp source/download.cpp source/music_player.cpp source/video_player.cpp source/update.cpp
+add_executable(jellyfin_nx source/main.cpp source/jellyfin.cpp source/download.cpp source/music_player.cpp source/video_player.cpp source/update.cpp source/diagnostics.cpp
     "${AURORE_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
 target_compile_features(jellyfin_nx PRIVATE cxx_std_23)
 target_compile_definitions(jellyfin_nx PRIVATE JELLYFIN_NX_VERSION="${PROJECT_VERSION}")
@@ -34,5 +34,6 @@ add_custom_target(jellyfin_nx_package ALL DEPENDS jellyfin_nx
     COMMAND "${NX_NACPTOOL_EXE}" --create "Jellyfin NX" "Jellyfin NX contributors"
         "${PROJECT_VERSION}" jellyfin_nx.nacp
     COMMAND "${NX_ELF2NRO_EXE}" "$<TARGET_FILE:jellyfin_nx>" jellyfin_nx.nro
-        "--icon=${NX_DEFAULT_ICON}" --nacp=jellyfin_nx.nacp "--romfsdir=${ROMFS}"
+        "--icon=${CMAKE_CURRENT_SOURCE_DIR}/resources/jellyfin-nx-icon.jpg"
+        --nacp=jellyfin_nx.nacp "--romfsdir=${ROMFS}"
     VERBATIM)

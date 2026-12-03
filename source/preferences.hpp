@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "jellyfin.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +15,8 @@
 struct Preferences {
     static constexpr char Path[] = "sdmc:/switch/jellyfin_nx/preferences.json";
     static constexpr char Backup[] = "sdmc:/switch/jellyfin_nx/preferences.bak";
+    static constexpr std::array videoBitrates{
+        jellyfin::VideoBitrateAuto, jellyfin::VideoBitrateOriginal, 1'000'000, 2'500'000, 5'000'000, 8'000'000};
 
     bool posterColors = false;
     bool groupLibraries = false;
@@ -24,6 +31,7 @@ struct Preferences {
     int screenSaver = 0;
     int subtitleSize = 30;
     int subtitleBackground = 50;
+    int videoBitrate = jellyfin::VideoBitrateOriginal;
     int pageSize = 30;
     std::string audio;
     std::string subtitles;
@@ -31,14 +39,17 @@ struct Preferences {
 
     static Preferences load()
     {
-        std::ifstream file(Path, std::ios::binary);
-        if (!file)
-            file.open(Backup, std::ios::binary);
-        char bytes[2049]{};
-        file.read(bytes, sizeof(bytes));
-        if (file.gcount() <= 0 || file.gcount() >= static_cast<std::streamsize>(sizeof(bytes)))
-            return {};
-        const auto data = nlohmann::json::parse(bytes, bytes + file.gcount(), nullptr, false);
+        const auto readFile = [](const char* path) -> nlohmann::json {
+            std::ifstream file(path, std::ios::binary);
+            char bytes[2049];
+            file.read(bytes, sizeof(bytes));
+            if (file.bad() || file.gcount() <= 0 || file.gcount() >= static_cast<std::streamsize>(sizeof(bytes)))
+                return {};
+            return nlohmann::json::parse(bytes, bytes + file.gcount(), nullptr, false);
+        };
+        auto data = readFile(Path);
+        if (!data.is_object())
+            data = readFile(Backup);
         if (!data.is_object())
             return {};
         Preferences prefs;
@@ -68,11 +79,16 @@ struct Preferences {
         read("audio", prefs.audio);
         read("subtitles", prefs.subtitles);
         read("language", prefs.language);
+        if (const auto it = data.find("videoBitrate"); it != data.end() && it->is_number_integer()) {
+            const auto bitrate = it->get<std::int64_t>();
+            if (std::ranges::find(videoBitrates, bitrate) != videoBitrates.end())
+                prefs.videoBitrate = static_cast<int>(bitrate);
+        }
         if (prefs.titleBar < 0 || prefs.titleBar > 2)
             prefs.titleBar = 0;
         if (prefs.theme < 0 || prefs.theme > 5)
             prefs.theme = 0;
-        if (prefs.dashboardStyle < 0 || prefs.dashboardStyle > 1)
+        if (prefs.dashboardStyle < 0 || prefs.dashboardStyle > 3)
             prefs.dashboardStyle = 0;
         if (prefs.shelfSize < 3 || prefs.shelfSize > 5)
             prefs.shelfSize = 5;
@@ -107,7 +123,7 @@ struct Preferences {
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
         file << nlohmann::json{{"posterColors", posterColors}, {"groupLibraries", groupLibraries}, {"automaticUpdates", automaticUpdates},
             {"sidebarCollapsed", sidebarCollapsed}, {"theme", theme}, {"titleBar", titleBar}, {"pageSize", pageSize},
-            {"audio", audio}, {"subtitles", subtitles},
+            {"audio", audio}, {"subtitles", subtitles}, {"videoBitrate", videoBitrate},
             {"language", language}, {"dashboardStyle", dashboardStyle}, {"shelfSize", shelfSize},
             {"dashboardSections", dashboardSections}, {"backgroundStyle", backgroundStyle}, {"screenSaver", screenSaver},
             {"subtitleSize", subtitleSize}, {"subtitleBackground", subtitleBackground}}.dump();

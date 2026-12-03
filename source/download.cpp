@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "download.hpp"
+#include "diagnostics.hpp"
 #include "jellyfin.hpp"
 
 #include <curl/curl.h>
@@ -8,7 +9,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
-#include <fcntl.h>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string_view>
@@ -143,6 +144,7 @@ std::string destination(const Item& item, const std::string& suffix)
 
 const char* diskError(int failure)
 {
+    diagnostics::log("download", "sd_write_failed", failure);
     if (failure == ENOSPC)
         return "There is not enough free space on the SD card.";
     if (failure == EFBIG)
@@ -250,6 +252,7 @@ size_t discardProbe(char*, size_t, size_t, void*) noexcept
 void checkStatus(long status, bool allowRange = false)
 {
     if (status != 0 && status != 200 && !(allowRange && status == 206)) {
+        diagnostics::log("download", "http_failed", status);
         Error error("Jellyfin returned HTTP " + std::to_string(status) + " for the download.");
         error.status = status;
         throw error;
@@ -331,28 +334,25 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
         throw Error("Downloads require an HTTPS Jellyfin connection.");
     if (progress.cancelled.load())
         throw Error("Download cancelled.");
+    const long maximumHeight = quality == DownloadQuality::Original ? 0 :
+        quality == DownloadQuality::HD1080 ? 1080 : 720;
+    diagnostics::log("download", "started", maximumHeight);
     progress.received.store(0);
     progress.total.store(0);
 
     std::error_code directoryError;
     std::filesystem::create_directories(DownloadDirectory, directoryError);
-    if (directoryError)
+    if (directoryError) {
+        diagnostics::log("download", "sd_directory_failed", directoryError.value());
         throw Error("Could not create the downloads folder on the SD card.");
-
-    TemporaryFile temporary;
-    static std::atomic<unsigned> nextTempFile{0};
-    for (unsigned attempt = 0; attempt < 128; ++attempt) {
-        temporary.path = std::string(DownloadDirectory) + "/.download-" +
-            std::to_string(nextTempFile.fetch_add(1)) + ".part";
-        temporary.fd = ::open(temporary.path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
-        if (temporary.fd >= 0)
-            break;
-        if (errno != EEXIST)
-            throw Error(diskError(errno));
     }
+
+    constexpr char partialSuffix[] = ".part";
+    TemporaryFile temporary{std::string(DownloadDirectory) + "/.download-XXXXXX" + partialSuffix};
+    temporary.fd = ::mkstemps(temporary.path.data(), sizeof(partialSuffix) - 1);
     const int fd = temporary.fd;
     if (fd < 0)
-        throw Error("Could not reserve a temporary download file.");
+        throw Error(diskError(errno));
     temporary.created = true;
 
     const std::string originalUrl = base + "/Items/" + item.id + "/Download";
@@ -402,15 +402,23 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
         curl_easy_setopt(curl.get(), CURLOPT_RANGE, "0-0");
         curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, discardProbe);
         const auto probe = curl_easy_perform(curl.get());
-        if (progress.cancelled.load())
+        if (progress.cancelled.load()) {
+            diagnostics::log("download", "cancelled");
             throw Error("Download cancelled.");
+        }
         checkStatus(transfer.status, true);
-        if (transfer.status != 200 && transfer.status != 206)
+        if (transfer.status != 200 && transfer.status != 206) {
+            diagnostics::log("download", "probe_curl_failed", static_cast<long>(probe));
             throw Error(std::string("Download failed: ") + curl_easy_strerror(probe));
-        if (!transfer.isMedia())
+        }
+        if (!transfer.isMedia()) {
+            diagnostics::log("download", "probe_invalid_media");
             throw Error("Jellyfin did not return a media file.");
-        if (probe != CURLE_OK && probe != CURLE_WRITE_ERROR)
+        }
+        if (probe != CURLE_OK && probe != CURLE_WRITE_ERROR) {
+            diagnostics::log("download", "probe_curl_failed", static_cast<long>(probe));
             throw Error(std::string("Download failed: ") + curl_easy_strerror(probe));
+        }
 
         const bool fullHd = quality == DownloadQuality::HD1080;
         qualitySuffix = fullHd ? " [1080p].mp4" : " [720p].mp4";
@@ -428,21 +436,31 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
     }
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, writeMedia);
     const auto result = curl_easy_perform(curl.get());
-    if (progress.cancelled.load())
+    if (progress.cancelled.load()) {
+        diagnostics::log("download", "cancelled");
         throw Error("Download cancelled.");
+    }
     checkStatus(transfer.status);
     if (transfer.diskFailure)
         throw Error(diskError(transfer.diskFailure));
-    if (transfer.status == 200 && !transfer.isMedia())
+    if (transfer.status == 200 && !transfer.isMedia()) {
+        diagnostics::log("download", "invalid_media");
         throw Error("Jellyfin did not return a media file.");
-    if (result != CURLE_OK)
+    }
+    if (result != CURLE_OK) {
+        diagnostics::log("download", "curl_failed", static_cast<long>(result));
         throw Error(std::string("Download failed: ") + curl_easy_strerror(result));
-    if (transfer.status != 200 || progress.received.load() == 0)
+    }
+    if (transfer.status != 200 || progress.received.load() == 0) {
+        diagnostics::log("download", "empty_response");
         throw Error("Jellyfin returned an empty download.");
+    }
 
     const auto total = progress.total.load();
-    if (total && progress.received.load() != total)
+    if (total && progress.received.load() != total) {
+        diagnostics::log("download", "incomplete_response");
         throw Error("The full media file did not arrive.");
+    }
     if (::fsync(fd) != 0)
         throw Error(diskError(errno));
     temporary.fd = -1;
@@ -463,6 +481,7 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
 #endif
     if (published != 0)
         throw Error(errno == EEXIST ? "This media file is already downloaded." : diskError(errno));
+    diagnostics::log("download", "completed");
     return finalPath;
 }
 

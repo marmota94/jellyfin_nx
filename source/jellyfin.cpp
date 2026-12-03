@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "jellyfin.hpp"
+#include "diagnostics.hpp"
 
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
@@ -7,6 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cctype>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
@@ -23,7 +27,9 @@ constexpr size_t MaxResponse = 4 * 1024 * 1024;
 constexpr char LoginDirectory[] = "sdmc:/switch/jellyfin_nx";
 constexpr char LoginPath[] = "sdmc:/switch/jellyfin_nx/session.json";
 constexpr char TempLoginPath[] = "sdmc:/switch/jellyfin_nx/session.json.tmp";
+constexpr char BackupLoginPath[] = "sdmc:/switch/jellyfin_nx/session.json.bak";
 constexpr size_t MaxSavedLogin = 4096;
+constexpr std::int64_t TicksPerSecond = 10'000'000;
 
 struct Response {
     std::string body;
@@ -42,6 +48,39 @@ bool safeId(std::string_view id)
 bool safeItemId(std::string_view id)
 {
     return safeId(id) && id != "." && id != "..";
+}
+
+std::string languageFamily(std::string_view language)
+{
+    std::string code(language.substr(0, language.find_first_of("-_")));
+    std::ranges::transform(code, code.begin(), [](unsigned char ch) { return std::tolower(ch); });
+    constexpr std::array aliases{
+        std::pair{"en", "eng"}, std::pair{"es", "spa"}, std::pair{"pt", "por"}, std::pair{"fr", "fra"},
+        std::pair{"fre", "fra"}, std::pair{"de", "deu"}, std::pair{"ger", "deu"}, std::pair{"it", "ita"},
+        std::pair{"ja", "jpn"}, std::pair{"ko", "kor"}, std::pair{"zh", "zho"}, std::pair{"chi", "zho"},
+        std::pair{"nl", "nld"}, std::pair{"dut", "nld"}, std::pair{"pl", "pol"}, std::pair{"ru", "rus"},
+        std::pair{"ar", "ara"}, std::pair{"hi", "hin"}, std::pair{"tr", "tur"},
+    };
+    for (const auto& [alias, standard] : aliases)
+        if (code == alias)
+            return standard;
+    return code;
+}
+
+const MediaTrack* preferredTrack(const std::vector<MediaTrack>& tracks, std::string_view language)
+{
+    if (language.empty())
+        return nullptr;
+    const auto exact = std::ranges::find_if(tracks, [language](const MediaTrack& track) {
+        return track.index >= 0 && track.language == language;
+    });
+    if (exact != tracks.end())
+        return &*exact;
+    const auto family = languageFamily(language);
+    const auto similar = std::ranges::find_if(tracks, [&family](const MediaTrack& track) {
+        return track.index >= 0 && languageFamily(track.language) == family;
+    });
+    return similar != tracks.end() ? &*similar : nullptr;
 }
 
 std::string authorizationFor(const Session& session)
@@ -81,16 +120,25 @@ std::string transfer(const Session& session, const std::string& target, const st
     if (cancelled && cancelled->load(std::memory_order_relaxed))
         throw Error("The request was cancelled.");
 
+    const std::string_view mediaType = accept;
+    const bool artwork = mediaType.starts_with("Accept: image/");
+    const bool lyrics = target.starts_with("/Audio/") && target.ends_with("/Lyrics");
+    const char* component = artwork ? "jellyfin.artwork" : lyrics ? "jellyfin.lyrics" :
+        mediaType.starts_with("Accept: audio/") ? "jellyfin.audio" : "jellyfin";
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
-    if (!curl)
+    if (!curl) {
+        diagnostics::log(component, "curl_init_failed");
         throw Error("Could not initialize the HTTP client.");
+    }
 
     curl_slist* rawHeaders = nullptr;
     std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers(nullptr, curl_slist_free_all);
     auto addHeader = [&](const std::string& header) {
         auto* next = curl_slist_append(rawHeaders, header.c_str());
-        if (!next)
+        if (!next) {
+            diagnostics::log(component, "header_allocation_failed");
             throw Error("Could not prepare the request.");
+        }
         if (!rawHeaders)
             headers.reset(next);
         rawHeaders = next;
@@ -132,14 +180,20 @@ std::string transfer(const Session& session, const std::string& target, const st
     const auto result = curl_easy_perform(curl.get());
     if (result == CURLE_ABORTED_BY_CALLBACK)
         throw Error("The request was cancelled.");
-    if (response.tooLarge)
+    if (response.tooLarge) {
+        diagnostics::log(component, "response_too_large");
         throw Error("The server response is too large for the app.");
-    if (result != CURLE_OK)
+    }
+    if (result != CURLE_OK) {
+        diagnostics::log(component, "curl_failed", static_cast<long>(result));
         throw Error(std::string("Connection failed: ") + curl_easy_strerror(result));
+    }
 
     long status = 0;
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
     if (status < 200 || status >= 300) {
+        if (status != 404 || (!artwork && !lyrics))
+            diagnostics::log(component, "http_failed", status);
         Error error("Jellyfin returned HTTP " + std::to_string(status) + ".");
         error.status = status;
         throw error;
@@ -153,8 +207,10 @@ Json request(const Session& session, const std::string& target, const std::strin
 {
     auto document = Json::parse(transfer(session, target, post, "Accept: application/json", MaxResponse, cancelled),
                                 nullptr, false);
-    if (expectArray ? !document.is_array() : !document.is_object())
+    if (expectArray ? !document.is_array() : !document.is_object()) {
+        diagnostics::log("jellyfin", "invalid_json_response");
         throw Error("The server did not return valid Jellyfin JSON.");
+    }
     return document;
 }
 
@@ -225,6 +281,7 @@ MediaVersion readMediaVersion(const Json& source, const std::string& fallbackNam
                 version.videoCodec = getText(stream, "Codec");
                 version.width = getIndex(stream, "Width").value_or(0);
                 version.height = getIndex(stream, "Height").value_or(0);
+                version.videoBitrate = getIndex(stream, "BitRate").value_or(0);
                 version.videoRange = getText(stream, "VideoRangeType");
                 if (version.videoRange.empty() || version.videoRange == "Unknown")
                     version.videoRange = getText(stream, "VideoRange");
@@ -241,8 +298,10 @@ MediaVersion readMediaVersion(const Json& source, const std::string& fallbackNam
             track.title = getText(stream, "Title");
         track.language = getText(stream, "Language");
         track.codec = getText(stream, "Codec");
-        if (type == "Audio")
+        if (type == "Audio") {
             track.channels = getIndex(stream, "Channels").value_or(0);
+            track.sampleRate = getIndex(stream, "SampleRate").value_or(0);
+        }
         (type == "Audio" ? version.audio : version.subtitles).push_back(std::move(track));
     }
     return version;
@@ -290,8 +349,15 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
         item.seriesName = getText(entry, "SeriesName");
         item.posterId = item.id;
         item.year = getNumber(entry, "ProductionYear");
-        if (item.type == "Episode")
+        const auto duration = getTicks(entry, "RunTimeTicks");
+        item.runtimeSeconds = duration / TicksPerSecond;
+        if (item.type == "Episode") {
             item.episodeNumber = getIndex(entry, "IndexNumber").value_or(-1);
+            item.seasonNumber = getIndex(entry, "ParentIndexNumber").value_or(-1);
+            const auto seriesId = getText(entry, "SeriesId");
+            if (safeItemId(seriesId))
+                item.seriesId = seriesId;
+        }
         const auto images = entry.find("ImageTags");
         if (images != entry.end() && images->is_object())
             item.posterTag = getText(*images, "Primary");
@@ -308,18 +374,19 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
         }
         const auto userData = entry.find("UserData");
         if (userData != entry.end() && userData->is_object()) {
+            const auto position = getTicks(*userData, "PlaybackPositionTicks");
+            item.playbackPositionSeconds = position / TicksPerSecond;
             const auto percentage = userData->find("PlayedPercentage");
-            const auto duration = getTicks(entry, "RunTimeTicks");
             const double progress = percentage != userData->end() && percentage->is_number()
                 ? percentage->get<double>()
-                : duration > 0 ? 100 * getTicks(*userData, "PlaybackPositionTicks") / duration : 0;
+                : duration > 0 ? 100 * position / duration : 0;
             item.progress = static_cast<int>(std::clamp(progress, 0.0, 100.0));
             item.unwatched = getIndex(*userData, "UnplayedItemCount").value_or(-1);
             item.played = getFlag(*userData, "Played");
             item.favorite = getFlag(*userData, "IsFavorite");
         }
         if (item.type == "Episode") {
-            const auto seriesId = getText(entry, "SeriesId");
+            const auto& seriesId = item.seriesId;
             const auto seriesPoster = getText(entry, "SeriesPrimaryImageTag");
             if (safeId(seriesId) && safeId(seriesPoster)) {
                 item.posterId = seriesId;
@@ -336,6 +403,7 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
                 item.overview.clear();
                 item.year = 0;
                 item.progress = 0;
+                item.playbackPositionSeconds = 0;
                 item.thumbnailTag.clear();
                 item.backdropTag.clear();
                 item.unwatched = -1;
@@ -344,6 +412,8 @@ std::vector<Item> readItems(const Json& entries, bool groupSeries = false)
                 item.favorite = false;
                 item.posterId = seriesId;
                 item.posterTag = seriesPoster;
+                item.seriesId.clear();
+                item.seasonNumber = -1;
             }
         }
         const auto folder = entry.find("IsFolder");
@@ -473,14 +543,18 @@ Session signIn(const std::string& server, const std::string& deviceId,
     if (user != response.end() && user->is_object())
         session.userId = getText(*user, "Id");
     session.token = getText(response, "AccessToken");
-    if (!safeId(session.userId) || !safeId(session.token))
+    if (!safeId(session.userId) || !safeId(session.token)) {
+        diagnostics::log("jellyfin", "invalid_login_response");
         throw Error("Jellyfin returned an invalid sign-in response.");
+    }
     return session;
 }
 
 std::optional<SavedLogin> loadLogin()
 {
     FILE* file = std::fopen(LoginPath, "rb");
+    if (!file && errno == ENOENT)
+        file = std::fopen(BackupLoginPath, "rb");
     if (!file && errno == ENOENT)
         return std::nullopt;
     if (!file)
@@ -538,16 +612,26 @@ void saveLogin(const Session& session, const std::string& username)
     }
     const bool written = sent == data.size() && ::fsync(fd) == 0;
     const bool closed = ::close(fd) == 0;
-    // libnx cannot rename over an existing file. An existing login is no longer usable here.
-    if (!written || !closed || (::unlink(LoginPath) != 0 && errno != ENOENT) ||
-        std::rename(TempLoginPath, LoginPath) != 0) {
+    bool installed = written && closed && std::rename(TempLoginPath, LoginPath) == 0;
+    // libnx cannot rename over an existing file, so keep the previous login until replacement succeeds.
+    if (!installed && written && closed && errno == EEXIST &&
+        (::unlink(BackupLoginPath) == 0 || errno == ENOENT) &&
+        std::rename(LoginPath, BackupLoginPath) == 0) {
+        installed = std::rename(TempLoginPath, LoginPath) == 0;
+        if (!installed)
+            std::rename(BackupLoginPath, LoginPath);
+    }
+    if (!installed) {
         ::unlink(TempLoginPath);
         throw Error("Could not save the login to the SD card.");
     }
+    ::unlink(BackupLoginPath);
 }
 
 void forgetLogin()
 {
+    if (::unlink(BackupLoginPath) != 0 && errno != ENOENT)
+        throw Error("Could not remove the saved login from the SD card.");
     const bool removed = ::unlink(LoginPath) == 0 || errno == ENOENT;
     const bool removedTemp = ::unlink(TempLoginPath) == 0 || errno == ENOENT;
     if (!removed || !removedTemp)
@@ -651,6 +735,44 @@ Page searchAll(const Session& session, int start, int limit, const std::string& 
     return search.empty() ? Page{} : itemsPage(session, {}, start, limit, search, sort);
 }
 
+std::optional<Item> nextEpisode(const Session& session, const Item& current,
+                                const std::atomic<bool>* cancelled)
+{
+    if (current.type != "Episode" || current.folder)
+        return std::nullopt;
+    if (!safeItemId(current.id) || !safeItemId(session.userId))
+        throw Error("Jellyfin returned an invalid item or user ID.");
+
+    auto seriesId = current.seriesId;
+    auto season = current.seasonNumber;
+    if (seriesId.empty() || season < 0) {
+        const auto details = request(session, "/Items/" + current.id + "?UserId=" + session.userId,
+                                     nullptr, false, cancelled);
+        if (seriesId.empty())
+            seriesId = getText(details, "SeriesId");
+        season = getIndex(details, "ParentIndexNumber").value_or(season);
+    }
+    if (!safeItemId(seriesId))
+        return std::nullopt;
+
+    const auto target = "/Shows/" + seriesId + "/Episodes?UserId=" + session.userId +
+        "&StartItemId=" + current.id + "&IsMissing=false&Fields=Overview&EnableUserData=true"
+        "&EnableImages=true&EnableImageTypes=Primary,Backdrop";
+    // Jellyfin includes the starting episode in the ordered result.
+    constexpr int limit = 16;
+    for (int start = 1; ; start += limit) {
+        auto page = readPage(request(session, target + "&StartIndex=" + std::to_string(start) +
+                                     "&Limit=" + std::to_string(limit), nullptr, false, cancelled));
+        for (auto& item : page.items) {
+            if (item.type == "Episode" && !item.folder && item.id != current.id &&
+                (season <= 0 || item.seasonNumber != 0))
+                return std::move(item);
+        }
+        if (page.items.size() < limit || start + limit >= page.total)
+            return std::nullopt;
+    }
+}
+
 MediaDetails mediaDetails(const Session& session, const Item& item, const std::atomic<bool>* cancelled)
 {
     if (!safeItemId(item.id) || !safeId(session.userId))
@@ -696,8 +818,9 @@ MediaDetails mediaDetails(const Session& session, const Item& item, const std::a
     }
     result.seasonNumber = getIndex(document, "ParentIndexNumber");
     result.episodeNumber = getIndex(document, "IndexNumber");
-    constexpr std::uint64_t ticksPerMinute = 600'000'000;
+    constexpr std::uint64_t ticksPerMinute = 60 * TicksPerSecond;
     if (const auto ticks = getUnsigned(document, "RunTimeTicks"); ticks && *ticks > 0) {
+        result.runtimeSeconds = static_cast<double>(*ticks) / TicksPerSecond;
         const auto minutes = *ticks / ticksPerMinute + (*ticks % ticksPerMinute >= ticksPerMinute / 2);
         if (minutes <= std::numeric_limits<int>::max())
             result.runtimeMinutes = static_cast<int>(std::max<std::uint64_t>(1, minutes));
@@ -734,8 +857,47 @@ MediaDetails mediaDetails(const Session& session, const Item& item, const std::a
     return result;
 }
 
+bool isTextSubtitle(const MediaTrack& track)
+{
+    constexpr std::string_view codecs[]{"srt", "subrip", "ass", "ssa", "mov_text", "webvtt", "vtt", "text"};
+    return track.index >= 0 && std::ranges::find(codecs, track.codec) != std::end(codecs);
+}
+
+std::optional<int> preferredTextSubtitle(const MediaVersion& version, std::string_view language)
+{
+    if (language == "off")
+        return std::nullopt;
+    const auto* track = preferredTrack(version.subtitles, language);
+    if (track && isTextSubtitle(*track))
+        return track->index;
+    return std::nullopt;
+}
+
+std::string textSubtitle(const Session& session, const Item& item, const MediaVersion& version,
+                         int index, const std::atomic<bool>* cancelled)
+{
+    if (!safeItemId(item.id) || !safeItemId(version.id) ||
+        !safeId(session.token) || !safeId(session.deviceId))
+        throw Error("The selected media track is unavailable.");
+    const auto track = std::ranges::find(version.subtitles, index, &MediaTrack::index);
+    if (track == version.subtitles.end() || !isTextSubtitle(*track))
+        throw Error("The selected media track is unavailable.");
+
+    auto connection = session;
+    connection.server = serverUrl(session.server);
+    if (!connection.server.starts_with("https://"))
+        throw Error("Video playback requires HTTPS.");
+    auto body = transfer(connection, "/Videos/" + item.id + "/" + version.id + "/Subtitles/" +
+                         std::to_string(index) + "/0/Stream.srt?CopyTimestamps=true",
+                         nullptr, "Accept: application/x-subrip, text/plain, application/octet-stream",
+                         1024 * 1024, cancelled);
+    if (body.find("-->") == std::string::npos || body.find('\0') != std::string::npos)
+        throw Error("The selected media track is unavailable.");
+    return body;
+}
+
 VideoSource videoSource(const Session& session, const Item& item, const MediaVersion* version,
-                        const std::string& audio, const std::string& subtitles)
+                        const std::string& audio, const std::string& subtitles, const VideoOptions& options)
 {
     const bool video = item.type == "Movie" || item.type == "Episode" || item.type == "Video" ||
                        item.type == "MusicVideo";
@@ -745,26 +907,154 @@ VideoSource videoSource(const Session& session, const Item& item, const MediaVer
     const auto base = serverUrl(session.server);
     if (!base.starts_with("https://"))
         throw Error("Video playback requires HTTPS.");
+    if (options.videoBitrate < VideoBitrateOriginal || !std::isfinite(options.startSeconds) || options.startSeconds < 0 ||
+        options.startSeconds >= std::numeric_limits<std::int64_t>::max() / TicksPerSecond)
+        throw Error("Invalid Jellyfin playback bitrate or starting position.");
 
+    const auto selectTrack = [version](auto member, std::optional<int> index, const std::string& language) {
+        if (index) {
+            if (*index < -1 || (*index >= 0 &&
+                (!version || std::ranges::find(version->*member, *index, &MediaTrack::index) == (version->*member).end())))
+                throw Error("The selected media track is unavailable.");
+            return index;
+        }
+        if (version)
+            if (const auto* track = preferredTrack(version->*member, language))
+                return std::optional<int>{track->index};
+        return std::optional<int>{};
+    };
+
+    const auto audioIndex = selectTrack(&MediaVersion::audio, options.audioIndex, audio);
+    const auto subtitleIndex = selectTrack(&MediaVersion::subtitles,
+        subtitles == "off" && !options.subtitleIndex ? -1 : options.subtitleIndex, subtitles);
+    const bool burnSubtitles = !options.separateSubtitle && subtitleIndex && *subtitleIndex >= 0;
+    const bool seeking = options.startSeconds > 0;
+    const bool original = options.videoBitrate == VideoBitrateOriginal;
+    const bool canCopy = !burnSubtitles && !seeking;
+    const bool canCopyAudio = canCopy || (burnSubtitles && version && !version->audio.empty() &&
+        std::ranges::all_of(version->audio, [audioIndex](const MediaTrack& track) {
+            if (audioIndex && track.index != *audioIndex)
+                return true;
+            return track.index >= 0 && track.codec == "aac" && track.channels > 0 && track.channels <= 2;
+        }));
+    // Jellyfin uses the playback ID when reusing progressive transcodes.
+    static const auto launch = std::chrono::system_clock::now().time_since_epoch().count();
+    static std::atomic<std::uint64_t> streamId{0};
+    char playSessionId[33];
+    std::snprintf(playSessionId, sizeof(playSessionId), "%016llx%016llx",
+                  static_cast<unsigned long long>(launch),
+                  static_cast<unsigned long long>(streamId.fetch_add(1, std::memory_order_relaxed)));
     auto url = base + "/Videos/" + item.id + "/stream.mp4"
-        "?Static=false&VideoCodec=h264&AudioCodec=aac&EnableAutoStreamCopy=false&AllowVideoStreamCopy=false"
-        "&AllowAudioStreamCopy=false&MaxWidth=1280&MaxHeight=720&VideoBitRate=2500000"
-        "&AudioBitRate=160000&MaxAudioChannels=2&MaxFramerate=30";
-    if (version && !version->id.empty() && safeItemId(version->id))
-        url += "&MediaSourceId=" + version->id;
-    if (version && !audio.empty()) {
-        if (auto track = std::ranges::find(version->audio, audio, &MediaTrack::language);
-            track != version->audio.end() && track->index >= 0)
-            url += "&AudioStreamIndex=" + std::to_string(track->index);
-    }
-    if (subtitles == "off") {
+        "?Static=false&VideoCodec=h264&AudioCodec=aac&EnableAutoStreamCopy=true"
+        "&AudioBitRate=160000&MaxAudioChannels=2&MaxVideoBitDepth=8";
+    url += canCopyAudio ? "&AllowAudioStreamCopy=true" : "&AllowAudioStreamCopy=false";
+    url += canCopy ? "&AllowVideoStreamCopy=true" : "&AllowVideoStreamCopy=false";
+    url += "&PlaySessionId=";
+    url += playSessionId;
+    if (!original)
+        url += "&MaxWidth=1280&MaxHeight=720&MaxFramerate=30";
+    // Progressive stream copy starts from a keyframe. A seek or burned subtitle can require encoding.
+    int bitrate = options.videoBitrate;
+    if (original && (!canCopy || !version || version->videoCodec != "h264"))
+        bitrate = version && version->videoBitrate > 0 ? version->videoBitrate : VideoBitrateDefault;
+    if (bitrate > VideoBitrateAuto)
+        url += "&VideoBitRate=" + std::to_string(bitrate);
+    const auto sourceId = version && safeItemId(version->id) ? version->id : item.id;
+    if (version && safeItemId(version->id))
+        url += "&MediaSourceId=" + sourceId;
+    if (seeking)
+        url += "&StartTimeTicks=" + std::to_string(std::llround(options.startSeconds * TicksPerSecond));
+    if (audioIndex && *audioIndex >= 0)
+        url += "&AudioStreamIndex=" + std::to_string(*audioIndex);
+    if (options.separateSubtitle)
         url += "&SubtitleStreamIndex=-1";
-    } else if (version && !subtitles.empty()) {
-        if (auto track = std::ranges::find(version->subtitles, subtitles, &MediaTrack::language);
-            track != version->subtitles.end() && track->index >= 0)
-            url += "&SubtitleMethod=Encode&SubtitleStreamIndex=" + std::to_string(track->index);
+    else if (subtitleIndex)
+        url += (burnSubtitles ? "&SubtitleMethod=Encode&SubtitleStreamIndex=" : "&SubtitleStreamIndex=") +
+            std::to_string(*subtitleIndex);
+    return {std::move(url), authorizationFor(session), false, playSessionId, sourceId,
+            audioIndex, subtitleIndex, {}, {}};
+}
+
+VideoSource negotiateVideoSource(const Session& session, const Item& item, const MediaVersion* version,
+                                 const std::string& audio, const std::string& subtitles, const VideoOptions& options)
+{
+    auto fallback = videoSource(session, item, version, audio, subtitles, options);
+    if (!version || options.videoBitrate != VideoBitrateOriginal ||
+        (version->container != "mp4" && version->container != "mkv") ||
+        version->videoCodec != "h264" || version->width <= 0 || version->width > 1920 ||
+        version->height <= 0 || version->height > 1080 ||
+        std::ranges::none_of(version->audio, [](const MediaTrack& track) {
+            return track.codec == "aac" && track.channels > 0 && track.channels <= 2;
+        }))
+        return fallback;
+
+    // shortcut: only negotiate H.264/AAC on Original until the Switch has been profiled with more codecs.
+    Json payload{{"MediaSourceId", fallback.mediaSourceId}, {"EnableDirectPlay", true},
+        {"EnableDirectStream", false}, {"EnableTranscoding", false}, {"MaxAudioChannels", 2},
+        {"StartTimeTicks", std::llround(options.startSeconds * TicksPerSecond)},
+        {"DeviceProfile", {{"MaxStreamingBitrate", VideoBitrateDefault}, {"MaxStaticBitrate", VideoBitrateDefault},
+            {"DirectPlayProfiles", Json::array({
+            {{"Type", "Video"}, {"Container", version->container}, {"VideoCodec", "h264"}, {"AudioCodec", "aac"}}})},
+            {"SubtitleProfiles", Json::array({
+                {{"Format", "mov_text"}, {"Method", "Embed"}},
+                {{"Format", "subrip"}, {"Method", "Embed"}},
+                {{"Format", "ass"}, {"Method", "Embed"}}})}}}};
+    if (fallback.audioIndex)
+        payload["AudioStreamIndex"] = *fallback.audioIndex;
+    if (options.separateSubtitle)
+        payload["SubtitleStreamIndex"] = -1;
+    else if (fallback.subtitleIndex)
+        payload["SubtitleStreamIndex"] = *fallback.subtitleIndex;
+    try {
+        const auto base = serverUrl(session.server);
+        const auto body = payload.dump();
+        const auto document = request(session, "/Items/" + item.id + "/PlaybackInfo", &body);
+        const auto playSessionId = getText(document, "PlaySessionId");
+        const auto sources = document.find("MediaSources");
+        if (!safeId(playSessionId) || sources == document.end() || !sources->is_array())
+            return fallback;
+        for (const auto& source : *sources) {
+            if (!source.is_object() || getText(source, "Id") != fallback.mediaSourceId ||
+                !getFlag(source, "SupportsDirectPlay") || getFlag(source, "IsRemote") ||
+                getFlag(source, "RequiresOpening"))
+                continue;
+
+            // Construct a local route, never pass server-provided URLs to the authenticated player.
+            auto url = base + "/Videos/" + item.id + "/stream." + version->container + "?Static=true&MediaSourceId=" +
+                       fallback.mediaSourceId + "&PlaySessionId=" + playSessionId;
+            return {std::move(url), std::move(fallback.authorization), true, playSessionId,
+                    std::move(fallback.mediaSourceId), fallback.audioIndex, fallback.subtitleIndex,
+                    getIndex(source, "DefaultAudioStreamIndex"), getIndex(source, "DefaultSubtitleStreamIndex")};
+        }
+    } catch (const Error& error) {
+        diagnostics::log("video", "playback_negotiation_failed", error.status);
     }
-    return {std::move(url), authorizationFor(session)};
+    return fallback;
+}
+
+void reportVideoPlayback(const Session& session, const Item& item, const VideoSource& source,
+                         PlaybackEvent event, double seconds, bool paused, const VideoOptions& options)
+{
+    if (!safeItemId(item.id) || !safeItemId(source.mediaSourceId) || !safeId(source.playSessionId) ||
+        !safeId(session.token) || !safeId(session.deviceId) || !std::isfinite(seconds) ||
+        seconds < 0 || seconds >= std::numeric_limits<std::int64_t>::max() / TicksPerSecond)
+        throw Error("Invalid Jellyfin playback report.");
+
+    auto connection = session;
+    connection.server = serverUrl(session.server);
+    if (!connection.server.starts_with("https://"))
+        throw Error("Video playback requires HTTPS.");
+    Json payload{{"ItemId", item.id}, {"MediaSourceId", source.mediaSourceId},
+        {"PlaySessionId", source.playSessionId}, {"PositionTicks", std::llround(seconds * TicksPerSecond)},
+        {"IsPaused", paused}, {"CanSeek", true}, {"PlayMethod", source.directPlay ? "DirectPlay" : "Transcode"}};
+    if (const auto index = options.audioIndex ? options.audioIndex : source.audioIndex)
+        payload["AudioStreamIndex"] = *index;
+    if (const auto index = options.subtitleIndex ? options.subtitleIndex : source.subtitleIndex)
+        payload["SubtitleStreamIndex"] = *index;
+    const auto body = payload.dump();
+    const char* endpoint = event == PlaybackEvent::Start ? "/Sessions/Playing" :
+        event == PlaybackEvent::Progress ? "/Sessions/Playing/Progress" : "/Sessions/Playing/Stopped";
+    transfer(connection, endpoint, &body, "Accept: application/json", MaxResponse, nullptr, 3000);
 }
 
 void setPlayed(const Session& session, const Item& item, bool played)
@@ -791,11 +1081,40 @@ std::string audioStream(const Session& session, const Item& item, const std::ato
 {
     if (item.type != "Audio" || !safeItemId(item.id))
         throw Error("Choose a valid music track.");
-    auto data = transfer(session, "/Audio/" + item.id +
-                         "/stream.mp3?AudioCodec=mp3&AudioBitRate=192000&MaxAudioChannels=2&EnableAutoStreamCopy=false",
-                         nullptr, "Accept: audio/mpeg", 24 * 1024 * 1024, &cancelled, 90000);
-    if (data.empty())
+    constexpr size_t maxAudio = 24 * 1024 * 1024;
+    constexpr int sampleRate = 48000;
+    const auto path = "/Audio/" + item.id + "/stream.mp3";
+    if (!cancelled.load()) {
+        try {
+            const auto details = mediaDetails(session, item, &cancelled);
+            for (const auto& version : details.versions) {
+                if (version.container != "mp3" || version.audio.size() != 1 ||
+                    version.size == 0 || version.size > maxAudio || !safeItemId(version.id))
+                    continue;
+                const auto& audio = version.audio.front();
+                if (audio.codec != "mp3" || audio.sampleRate != sampleRate || audio.channels < 1 || audio.channels > 2)
+                    continue;
+                auto direct = transfer(session, path + "?Static=true&MediaSourceId=" + version.id,
+                    nullptr, "Accept: audio/mpeg", maxAudio, &cancelled, 90000);
+                if (!direct.empty()) {
+                    diagnostics::log("jellyfin.audio", "original_stream_received");
+                    return direct;
+                }
+                break;
+            }
+        } catch (const Error& error) {
+            if (cancelled.load() || error.status == 401)
+                throw;
+        }
+    }
+    auto data = transfer(session, path + "?AudioCodec=mp3&AudioBitRate=192000&MaxAudioChannels=2"
+                         "&EnableAutoStreamCopy=false&AudioSampleRate=" + std::to_string(sampleRate),
+                         nullptr, "Accept: audio/mpeg", maxAudio, &cancelled, 90000);
+    if (data.empty()) {
+        diagnostics::log("jellyfin.audio", "empty_audio_stream");
         throw Error("Jellyfin returned an empty audio stream.");
+    }
+    diagnostics::log("jellyfin.audio", "compatible_stream_received");
     return data;
 }
 

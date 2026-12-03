@@ -104,6 +104,16 @@ class Jellyfin(BaseHTTPRequestHandler):
         if path.path.endswith("/Images/Backdrop/0"):
             return self.reply(404)
 
+        if path.path == "/jellyfin/Videos/movie-01/version-hd/Subtitles/0/0/Stream.srt":
+            assert query == {"CopyTimestamps": ["true"]}
+            assert "application/x-subrip" in self.headers["Accept"]
+            payload = b"1\n00:00:17,250 --> 00:00:20,000\nFixture subtitles\n"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if path.path == "/jellyfin/Items/movie-01/Download":
             original = b"fixture-video-data"
             requested_range = self.headers.get("Range")
@@ -137,11 +147,23 @@ class Jellyfin(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
-        if path.path == "/jellyfin/Audio/audio-1/stream.mp3":
+        if path.path in ("/jellyfin/Items/audio-1", "/jellyfin/Items/audio-direct"):
+            direct = path.path.endswith("audio-direct")
+            track_id = path.path.rsplit("/", 1)[-1]
+            return self.reply(200, item(track_id, "River", "Audio", MediaSources=[{
+                "Id": track_id, "Container": "mp3", "Size": 100, "MediaStreams": [
+                    {"Type": "Audio", "Codec": "mp3", "Channels": 2, "SampleRate": 48000 if direct else 44100}
+                ]
+            }]))
+        if path.path in ("/jellyfin/Audio/audio-1/stream.mp3", "/jellyfin/Audio/audio-direct/stream.mp3"):
             assert self.headers["Accept"] == "audio/mpeg"
-            assert query == {"AudioCodec": ["mp3"], "AudioBitRate": ["192000"], "MaxAudioChannels": ["2"],
-                             "EnableAutoStreamCopy": ["false"]}
-            payload = b"fixture-audio-data"
+            if "/audio-direct/" in path.path:
+                assert query == {"Static": ["true"], "MediaSourceId": ["audio-direct"]}
+                payload = b"fixture-direct-audio"
+            else:
+                assert query == {"AudioCodec": ["mp3"], "AudioBitRate": ["192000"], "MaxAudioChannels": ["2"],
+                                 "EnableAutoStreamCopy": ["false"], "AudioSampleRate": ["48000"]}
+                payload = b"fixture-audio-data"
             self.send_response(200)
             self.send_header("Content-Type", "audio/mpeg")
             self.send_header("Content-Length", str(len(payload)))
@@ -168,9 +190,10 @@ class Jellyfin(BaseHTTPRequestHandler):
                     {"Type": "Subtitle", "Index": 3, "Language": "spa", "Codec": "subrip"},
                 ]},
                 {"Id": "version-hd", "Name": "1080p", "Container": "mp4", "Size": 1_234_567_890, "MediaStreams": [
-                    {"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080,
+                    {"Type": "Video", "Index": 2, "Codec": "h264", "Width": 1920, "Height": 1080,
                      "VideoRange": "SDR"},
-                    {"Type": "Audio", "Index": 1, "Language": "eng", "Codec": "aac"},
+                    {"Type": "Audio", "Index": 1, "Language": "eng", "Codec": "aac", "Channels": 2},
+                    {"Type": "Subtitle", "Index": 0, "Language": "eng", "Codec": "subrip"},
                 ]},
             ]
             return self.reply(200, item(item_id, f"Movie {number}", "Movie", Overview="A more complete synopsis.",
@@ -200,8 +223,8 @@ class Jellyfin(BaseHTTPRequestHandler):
                 self.server.episode_details_failed = True
                 return self.reply(503)
             return self.reply(200, item("episode-1", "The First Episode", "Episode", Container="mkv",
-                                        SeriesName="Example Show", ParentIndexNumber=1, IndexNumber=3,
-                                        RunTimeTicks=25_800_000_000, People=[{"Type": "Actor", "Name": "Lee Reed"}],
+                                        SeriesId="show-1", SeriesName="Example Show", ParentIndexNumber=1, IndexNumber=3,
+                                        RunTimeTicks=25_802_500_000, People=[{"Type": "Actor", "Name": "Lee Reed"}],
                                         UserData=self.user_data("episode-1"),
                                         MediaStreams=[
                 {"Type": "Video", "Index": 0, "Codec": "h264"},
@@ -222,7 +245,7 @@ class Jellyfin(BaseHTTPRequestHandler):
             entries = [
                 item("episode-1", "The First Episode", "Episode", SeriesId="show-1", SeriesName="Example Show",
                      Overview="The crew investigates a new signal as an unexpected arrival changes their plans.",
-                     SeriesPrimaryImageTag="mock-cover", UserData={"PlayedPercentage": 42}),
+                     ParentIndexNumber=1, SeriesPrimaryImageTag="mock-cover", UserData={"PlayedPercentage": 42}),
                 item("movie-03", "Movie 03", "Movie", RunTimeTicks=10000, UserData={"PlaybackPositionTicks": 2700},
                      ImageTags={"Primary": "mock-cover"}),
             ]
@@ -234,6 +257,17 @@ class Jellyfin(BaseHTTPRequestHandler):
             entries = [item("episode-1", "The First Episode", "Episode", SeriesId="show-1",
                             SeriesName="Example Show", IndexNumber=3, SeriesPrimaryImageTag="mock-cover")]
             return self.reply(200, {"Items": entries, "TotalRecordCount": len(entries)})
+
+        if path.path == "/jellyfin/Shows/show-1/Episodes":
+            assert query["IsMissing"] == ["false"] and query["EnableUserData"] == ["true"]
+            assert query["StartIndex"] == ["1"] and query["Limit"] == ["16"]
+            episodes = [
+                item("episode-1", "The First Episode", "Episode", SeriesId="show-1", ParentIndexNumber=1),
+                item("episode-special", "Special Episode", "Episode", SeriesId="show-1", ParentIndexNumber=0),
+                item("episode-2", "Second Episode", "Episode", SeriesId="show-1", ParentIndexNumber=2, IndexNumber=1),
+            ]
+            first = next(index for index, episode in enumerate(episodes) if episode["Id"] == query["StartItemId"][0])
+            return self.reply(200, {"Items": episodes[first + 1:], "TotalRecordCount": len(episodes) - first})
 
         if path.path == "/jellyfin/Items/Latest":
             assert query["GroupItems"] == ["false"]
@@ -283,7 +317,8 @@ class Jellyfin(BaseHTTPRequestHandler):
             "season-1": [item("episode-1", "The First Episode", "Episode", IndexNumber=3,
                               Overview="The crew investigates a signal.", ImageTags={"Primary": "mock-cover"},
                               UserData=self.user_data("episode-1"))],
-            "music": [item("audio-1", "River", "Audio", AlbumId="album-1", AlbumPrimaryImageTag="mock-cover")],
+            "music": [item("audio-1", "River", "Audio", AlbumId="album-1", AlbumPrimaryImageTag="mock-cover",
+                           RunTimeTicks=1_215_000_000)],
         }
         if "ParentId" in query:
             entries = children[query["ParentId"][0]]
@@ -348,6 +383,45 @@ class Jellyfin(BaseHTTPRequestHandler):
                 return self.reply(401)
             self.server.signed_in = True
             return self.reply(200, {"User": {"Id": "viewer-id"}, "AccessToken": "mock-token"})
+        playback_fixture = 'DeviceId="device"' in authorization
+        if self.path.endswith("/PlaybackInfo"):
+            assert self.authenticated()
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not playback_fixture:
+                return self.reply(404)
+            assert self.path in ("/jellyfin/Items/movie-01/PlaybackInfo", "/jellyfin/Items/movie-02/PlaybackInfo",
+                                 "/jellyfin/Items/movie-03/PlaybackInfo")
+            assert body["MediaSourceId"] == "version-hd"
+            assert body["EnableDirectPlay"] and not body["EnableTranscoding"]
+            assert body["StartTimeTicks"] == 122500000
+            assert body["AudioStreamIndex"] == 1 and body["SubtitleStreamIndex"] == -1
+            profiles = body["DeviceProfile"]["DirectPlayProfiles"]
+            assert profiles[0]["Container"] == ("mkv" if self.path.endswith("movie-03/PlaybackInfo") else "mp4")
+            if self.path.endswith("movie-02/PlaybackInfo"):
+                return self.reply(200, {"PlaySessionId": "remote-id", "MediaSources": [
+                    {"Id": "version-hd", "SupportsDirectPlay": True, "IsRemote": True},
+                ]})
+            return self.reply(200, {"PlaySessionId": "fixture-play-session", "MediaSources": [
+                {"Id": "other", "SupportsDirectPlay": True},
+                {"Id": "version-hd", "SupportsDirectPlay": True, "DirectStreamUrl": "https://example.invalid/",
+                 "DefaultAudioStreamIndex": 1, "DefaultSubtitleStreamIndex": 0},
+            ]})
+        if self.path in ("/jellyfin/Sessions/Playing", "/jellyfin/Sessions/Playing/Progress",
+                         "/jellyfin/Sessions/Playing/Stopped"):
+            assert self.authenticated()
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not playback_fixture:
+                return self.reply(204)
+            assert body["MediaSourceId"] == "version-hd" and body["PlaySessionId"] == "fixture-play-session"
+            assert body["ItemId"] == "movie-01" and body["PlayMethod"] == "DirectPlay"
+            assert body["CanSeek"] and body["AudioStreamIndex"] == 1 and body["SubtitleStreamIndex"] == -1
+            position, paused = {
+                "/jellyfin/Sessions/Playing": (122500000, False),
+                "/jellyfin/Sessions/Playing/Progress": (200000000, True),
+                "/jellyfin/Sessions/Playing/Stopped": (300000000, False),
+            }[self.path]
+            assert body["PositionTicks"] == position and body["IsPaused"] == paused
+            return self.reply(204)
         if self.update_flag(True):
             return
         assert self.path == "/jellyfin/Sessions/Logout"
@@ -380,7 +454,7 @@ def main():
             binary = work / "jellyfin_test"
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23", "-Wall", "-Wextra", "-Werror",
                             "-D__SWITCH__", "-Isource", "-Ivendor/aurore/library/include/aurore/extern",
-                            "tests/jellyfin_test.cpp", "source/jellyfin.cpp", "source/download.cpp",
+                            "tests/jellyfin_test.cpp", "source/jellyfin.cpp", "source/download.cpp", "source/diagnostics.cpp",
                             "-o", str(binary), *flags],
                            check=True, cwd=ROOT)
 
@@ -395,9 +469,17 @@ def main():
             try:
                 https = f"https://localhost:{secure.server_port}/jellyfin"
                 if ui is None:
+                    logs = work / "logs"
+                    logs.mkdir()
+                    with (logs / "jellyfin-nx.log").open("wb") as log:
+                        log.truncate(256 * 1024)
                     subprocess.run([str(binary), https, f"http://127.0.0.1:{plain.server_port}/jellyfin",
                                     https.replace("localhost", "127.0.0.1")], check=True, cwd=work, timeout=20)
                     assert not secure.signed_in
+                    assert (logs / "jellyfin-nx.previous.log").stat().st_size == 256 * 1024
+                    log_text = (logs / "jellyfin-nx.log").read_text()
+                    assert "http_failed code=401" in log_text and "download completed" in log_text
+                    assert all(value not in log_text for value in (https, "viewer", "wrong", "mock-cover", "Authorization"))
                 else:
                     subprocess.run([str(ui)], env={**os.environ, "JELLYFIN_MOCK_URL": https},
                                    check=True, cwd=work, timeout=80)

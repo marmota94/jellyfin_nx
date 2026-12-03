@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace jellyfin {
@@ -45,6 +46,10 @@ struct Item {
     int episodeNumber = -1;
     bool played = false;
     bool favorite = false;
+    std::string seriesId;
+    int seasonNumber = -1;
+    double runtimeSeconds = 0;
+    double playbackPositionSeconds = 0;
 };
 
 struct Page {
@@ -58,6 +63,7 @@ struct MediaTrack {
     std::string language;
     std::string codec;
     int channels = 0;
+    int sampleRate = 0;
 };
 
 struct MediaVersion {
@@ -71,6 +77,7 @@ struct MediaVersion {
     int width = 0;
     int height = 0;
     std::string videoRange;
+    int videoBitrate = 0;
 };
 
 struct Person {
@@ -99,11 +106,33 @@ struct MediaDetails {
     std::vector<Person> people;
     bool played = false;
     bool favorite = false;
+    double runtimeSeconds = 0;
 };
 
 struct VideoSource {
     std::string url;
     std::string authorization;
+    bool directPlay = false;
+    std::string playSessionId;
+    std::string mediaSourceId;
+    std::optional<int> audioIndex;
+    std::optional<int> subtitleIndex;
+    std::optional<int> defaultAudioIndex;
+    std::optional<int> defaultSubtitleIndex;
+};
+
+enum class PlaybackEvent { Start, Progress, Stop };
+
+constexpr int VideoBitrateAuto = 0;
+constexpr int VideoBitrateOriginal = -1;
+constexpr int VideoBitrateDefault = 8'000'000;
+
+struct VideoOptions {
+    std::optional<int> audioIndex = std::nullopt;
+    std::optional<int> subtitleIndex = std::nullopt;
+    int videoBitrate = VideoBitrateDefault;
+    double startSeconds = 0;
+    bool separateSubtitle = false;
 };
 
 struct Shelf {
@@ -137,10 +166,20 @@ Page children(const Session& session, const std::string& parent, int start, int 
               const std::string& search = {}, Sort sort = Sort::Default);
 Page searchAll(const Session& session, int start, int limit, const std::string& search,
                Sort sort = Sort::Default);
+std::optional<Item> nextEpisode(const Session& session, const Item& current,
+                                const std::atomic<bool>* cancelled = nullptr);
 MediaDetails mediaDetails(const Session& session, const Item& item,
                           const std::atomic<bool>* cancelled = nullptr);
+bool isTextSubtitle(const MediaTrack& track);
+std::optional<int> preferredTextSubtitle(const MediaVersion& version, std::string_view language);
+std::string textSubtitle(const Session& session, const Item& item, const MediaVersion& version,
+                         int index, const std::atomic<bool>* cancelled = nullptr);
 VideoSource videoSource(const Session& session, const Item& item, const MediaVersion* version,
-                        const std::string& audio, const std::string& subtitles);
+                        const std::string& audio, const std::string& subtitles, const VideoOptions& options = {});
+VideoSource negotiateVideoSource(const Session& session, const Item& item, const MediaVersion* version,
+                                 const std::string& audio, const std::string& subtitles, const VideoOptions& options = {});
+void reportVideoPlayback(const Session& session, const Item& item, const VideoSource& source,
+                         PlaybackEvent event, double seconds, bool paused, const VideoOptions& options);
 void setPlayed(const Session& session, const Item& item, bool played);
 void setFavorite(const Session& session, const Item& item, bool favorite);
 std::optional<Item> themeSong(const Session& session, const Item& item);

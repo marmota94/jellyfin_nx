@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "download.hpp"
+#include "diagnostics.hpp"
 #include "jellyfin.hpp"
 #include "preferences.hpp"
 
@@ -11,22 +12,26 @@
 int main(int argc, char** argv)
 {
     assert(argc == 4);
+    diagnostics::start("logs");
     assert(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK);
     const std::string https = argv[1];
     const std::string http = argv[2];
     const std::string badHostname = argv[3];
     const std::filesystem::path loginFile = "sdmc:/switch/jellyfin_nx/session.json";
+    const auto loginBackup = loginFile.string() + ".bak";
     assert(!jellyfin::loadLogin());
 
     auto preferences = Preferences::load();
     assert(preferences.theme == 0 && !preferences.posterColors && !preferences.groupLibraries);
     assert(!preferences.sidebarCollapsed && preferences.titleBar == 0);
     assert(preferences.language == "auto");
+    assert(preferences.videoBitrate == jellyfin::VideoBitrateOriginal);
     preferences.theme = 3;
     preferences.titleBar = 1;
     preferences.posterColors = preferences.groupLibraries = true;
     preferences.audio = "spa";
     preferences.subtitles = "off";
+    preferences.videoBitrate = 5'000'000;
     preferences.language = "es-419";
     preferences.sidebarCollapsed = true;
     preferences.dashboardStyle = 1;
@@ -40,10 +45,16 @@ int main(int argc, char** argv)
     preferences = Preferences::load();
     assert(preferences.theme == 3 && preferences.posterColors && preferences.groupLibraries);
     assert(preferences.pageSize == 50 && preferences.audio == "spa" && preferences.subtitles == "off");
+    assert(preferences.videoBitrate == 5'000'000);
     assert(preferences.language == "es-419");
     assert(preferences.sidebarCollapsed && preferences.titleBar == 1);
     assert(preferences.dashboardStyle == 1 && preferences.dashboardSections == 5 && preferences.shelfSize == 4);
     assert(preferences.screenSaver == 5 && preferences.automaticUpdates);
+    std::filesystem::copy_file(Preferences::Path, Preferences::Backup);
+    std::ofstream(Preferences::Path) << "{";
+    const auto recoveredPreferences = Preferences::load();
+    assert(recoveredPreferences.pageSize == 50 && recoveredPreferences.language == "es-419");
+    assert(preferences.save());
 
     jellyfin::checkServer(https + "/");
     jellyfin::checkServer(http);
@@ -79,6 +90,10 @@ int main(int argc, char** argv)
     const auto restored = jellyfin::loadLogin();
     assert(restored && restored->username == "viewer");
     assert(restored->session.server == session.server && restored->session.deviceId == session.deviceId);
+    std::filesystem::rename(loginFile, loginBackup);
+    assert(jellyfin::loadLogin()->session.token == session.token);
+    jellyfin::saveLogin(session, "viewer");
+    assert(!std::filesystem::exists(loginBackup));
     const auto libraries = jellyfin::libraries(restored->session);
     assert(libraries.items.size() == 3);
     assert(libraries.items[0].collection == "movies");
@@ -91,7 +106,13 @@ int main(int argc, char** argv)
     const auto& episode = home.resume.items[0];
     assert(episode.id == "episode-1" && episode.seriesName == "Example Show");
     assert(episode.posterId == "show-1" && episode.posterTag == "mock-cover" && episode.progress == 42);
+    assert(episode.seriesId == "show-1" && episode.seasonNumber == 1);
+    const auto nextEpisode = jellyfin::nextEpisode(session, episode);
+    assert(nextEpisode && nextEpisode->id == "episode-2" && nextEpisode->seasonNumber == 2 && nextEpisode->episodeNumber == 1);
+    assert(!jellyfin::nextEpisode(session, *nextEpisode));
+    assert(!jellyfin::nextEpisode(session, home.resume.items[1]));
     assert(home.resume.items[1].progress == 27);
+    assert(home.resume.items[1].playbackPositionSeconds == 0.00027);
     assert(!home.nextUp.unavailable && home.nextUp.items.size() == 1 &&
            home.nextUp.items[0].episodeNumber == 3);
     assert(jellyfin::poster(session, episode.posterId, episode.posterTag).starts_with("\x89PNG"));
@@ -156,7 +177,83 @@ int main(int argc, char** argv)
     assert(primary.audio[0].channels == 6);
     assert(primary.audio[1].language == "spa" && primary.audio[1].title == "Latin American Spanish");
     assert(primary.subtitles[0].index == 3 && primary.subtitles[0].language == "spa");
-    assert(details.versions[1].videoCodec == "h264" && details.versions[1].subtitles.empty());
+    const auto preferredLanguages = jellyfin::videoSource(session, movies.items[0], &primary, "en-US", "es-419");
+    assert(preferredLanguages.url.find("&AudioStreamIndex=0") != std::string::npos);
+    assert(preferredLanguages.url.find("&AllowAudioStreamCopy=false") != std::string::npos);
+    assert(preferredLanguages.url.find("&SubtitleStreamIndex=3") != std::string::npos);
+    const auto& secondary = details.versions[1];
+    assert(secondary.videoCodec == "h264" && secondary.subtitles.at(0).index == 0);
+    const auto resumed = jellyfin::videoSource(session, movies.items[0], &secondary, "spa", "off",
+        {.audioIndex = 1, .subtitleIndex = 0, .videoBitrate = 1'000'000, .startSeconds = 12.25});
+    assert(resumed.url.find("MediaSourceId=version-hd") != std::string::npos);
+    assert(resumed.url.find("VideoBitRate=1000000") != std::string::npos);
+    assert(resumed.url.find("StartTimeTicks=122500000") != std::string::npos);
+    assert(resumed.url.find("AudioStreamIndex=1") != std::string::npos);
+    assert(resumed.url.find("SubtitleMethod=Encode&SubtitleStreamIndex=0") != std::string::npos);
+    assert(resumed.url.find("&AllowAudioStreamCopy=true") != std::string::npos);
+    assert(resumed.url.find("&AllowVideoStreamCopy=false") != std::string::npos);
+    assert(jellyfin::preferredTextSubtitle(secondary, "en-US") == 0);
+    assert(!jellyfin::preferredTextSubtitle(secondary, "off"));
+    assert(jellyfin::textSubtitle(session, movies.items[0], secondary, 0).find("00:00:17,250") != std::string::npos);
+    expectError(0, [&] { jellyfin::textSubtitle(session, movies.items[0], secondary, 99); });
+    auto imageSubtitles = secondary;
+    imageSubtitles.subtitles[0].codec = "hdmv_pgs_subtitle";
+    assert(!jellyfin::preferredTextSubtitle(imageSubtitles, "eng"));
+    expectError(0, [&] { jellyfin::textSubtitle(session, movies.items[0], imageSubtitles, 0); });
+    const auto separate = jellyfin::videoSource(session, movies.items[0], &secondary, "eng", "off",
+        {.audioIndex = 1, .subtitleIndex = 0, .startSeconds = 12.25, .separateSubtitle = true});
+    assert(separate.subtitleIndex == 0 && separate.audioIndex == 1);
+    assert(separate.url.find("SubtitleMethod") == std::string::npos &&
+           separate.url.ends_with("SubtitleStreamIndex=-1"));
+    const auto autoVideo = jellyfin::videoSource(session, movies.items[0], &secondary, {}, "off",
+        {.videoBitrate = jellyfin::VideoBitrateAuto});
+    assert(autoVideo.url.find("MaxWidth=1280&MaxHeight=720") != std::string::npos);
+    assert(autoVideo.url.find("&VideoBitRate=") == std::string::npos);
+    assert(autoVideo.url.find("&AllowVideoStreamCopy=true") != std::string::npos);
+    const auto original = jellyfin::videoSource(session, movies.items[0], &secondary, {}, "off",
+        {.videoBitrate = jellyfin::VideoBitrateOriginal});
+    assert(original.url.find("&AllowAudioStreamCopy=true&AllowVideoStreamCopy=true") != std::string::npos);
+    assert(original.url.find("&VideoBitRate=") == std::string::npos);
+    assert(original.url.find("&MaxWidth=") == std::string::npos);
+    const jellyfin::VideoOptions directOptions{.videoBitrate = jellyfin::VideoBitrateOriginal, .startSeconds = 12.25};
+    const auto direct = jellyfin::negotiateVideoSource(session, movies.items[0], &secondary, "eng", "off", directOptions);
+    assert(direct.directPlay && direct.playSessionId == "fixture-play-session" && direct.mediaSourceId == "version-hd");
+    assert(direct.url == session.server + "/Videos/movie-01/stream.mp4?Static=true&MediaSourceId=version-hd&PlaySessionId=fixture-play-session");
+    assert(direct.audioIndex == 1 && direct.subtitleIndex == -1 && direct.defaultSubtitleIndex == 0);
+    auto localDirectOptions = directOptions;
+    localDirectOptions.subtitleIndex = 0;
+    localDirectOptions.separateSubtitle = true;
+    const auto localDirect = jellyfin::negotiateVideoSource(session, movies.items[0], &secondary, "eng", {}, localDirectOptions);
+    assert(localDirect.directPlay && localDirect.subtitleIndex == 0);
+    jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Start, 12.25, false, directOptions);
+    jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Progress, 20, true, directOptions);
+    jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Stop, 30, false, directOptions);
+    auto remoteItem = movies.items[0];
+    remoteItem.id = "movie-02";
+    const auto fallback = jellyfin::negotiateVideoSource(session, remoteItem, &secondary, "eng", "off", directOptions);
+    assert(!fallback.directPlay && fallback.playSessionId != "remote-id" && fallback.url.starts_with(session.server));
+    assert(fallback.url.find("StartTimeTicks=122500000") != std::string::npos);
+    auto mkvVersion = secondary;
+    mkvVersion.container = "mkv";
+    auto mkvItem = movies.items[0];
+    mkvItem.id = "movie-03";
+    const auto mkv = jellyfin::negotiateVideoSource(session, mkvItem, &mkvVersion, "eng", "off", directOptions);
+    assert(mkv.directPlay && mkv.url.starts_with(session.server + "/Videos/movie-03/stream.mkv?Static=true"));
+    const auto refreshed = jellyfin::videoSource(session, movies.items[0], &secondary, {}, "off",
+        {.videoBitrate = jellyfin::VideoBitrateOriginal});
+    assert(original.url != refreshed.url && original.url.find("&PlaySessionId=") != std::string::npos);
+    auto withBitrate = secondary;
+    withBitrate.videoBitrate = 3'500'000;
+    const auto originalSeek = jellyfin::videoSource(session, movies.items[0], &withBitrate, {}, "off",
+        {.videoBitrate = jellyfin::VideoBitrateOriginal, .startSeconds = 5});
+    assert(originalSeek.url.find("&AllowVideoStreamCopy=false") != std::string::npos);
+    assert(originalSeek.url.find("&VideoBitRate=3500000") != std::string::npos);
+    assert(originalSeek.url.find("&MaxWidth=") == std::string::npos);
+    const auto automaticAudio = jellyfin::videoSource(session, movies.items[0], &primary, "eng", "spa",
+        {.audioIndex = -1, .subtitleIndex = -1});
+    assert(automaticAudio.url.find("AudioStreamIndex=") == std::string::npos);
+    assert(automaticAudio.url.ends_with("SubtitleStreamIndex=-1"));
+    expectError(0, [&] { jellyfin::videoSource(session, movies.items[0], &primary, {}, {}, {.audioIndex = 99}); });
     auto invalidItem = movies.items[0];
     invalidItem.id = "..";
     expectError(0, [&] { jellyfin::mediaDetails(session, invalidItem); });
@@ -184,11 +281,15 @@ int main(int argc, char** argv)
     assert(episodes.items.size() == 1 && !episodes.items[0].folder);
     assert(episodes.items[0].episodeNumber == 3 && !episodes.items[0].played &&
            episodes.items[0].thumbnailTag == "mock-cover");
+    assert(episodes.items[0].seriesId.empty());
+    const auto nextFromSeason = jellyfin::nextEpisode(session, episodes.items[0]);
+    assert(nextFromSeason && nextFromSeason->id == "episode-2");
     auto episodeWithOverview = episodes.items[0];
     episodeWithOverview.overview = "Synopsis from the library.";
     const auto episodeDetails = jellyfin::mediaDetails(session, episodeWithOverview);
     assert(episodeDetails.overview == "Synopsis from the library.");
     assert(episodeDetails.seriesName == "Example Show" && episodeDetails.runtimeMinutes == 43);
+    assert(episodeDetails.runtimeSeconds == 2580.25);
     assert(episodeDetails.seasonNumber == 1 && episodeDetails.episodeNumber == 3);
     assert(episodeDetails.versions.size() == 1 && episodeDetails.versions[0].videoCodec == "h264");
     assert(episodeDetails.versions[0].audio.size() == 1 && episodeDetails.versions[0].audio[0].index == -1);
@@ -210,9 +311,13 @@ int main(int argc, char** argv)
     const auto music = jellyfin::children(session, "music", 0, 30);
     assert(music.items.size() == 1 && music.items[0].posterId == "album-1" && music.items[0].posterTag == "mock-cover");
     const auto& track = music.items[0];
+    assert(track.runtimeSeconds == 121.5);
     assert(jellyfin::poster(session, track.posterId, track.posterTag).starts_with("\x89PNG"));
     std::atomic<bool> cancelAudio{false};
     assert(jellyfin::audioStream(session, track, cancelAudio) == "fixture-audio-data");
+    auto directTrack = track;
+    directTrack.id = "audio-direct";
+    assert(jellyfin::audioStream(session, directTrack, cancelAudio) == "fixture-direct-audio");
     assert(jellyfin::lyrics(session, track, &cancelAudio).find("Along the river") != std::string::npos);
     auto withoutLyrics = track;
     withoutLyrics.id = "no-lyrics";
@@ -227,8 +332,22 @@ int main(int argc, char** argv)
     expectError(0, [&] { jellyfin::download(session, movies.items[0], interrupted); });
     const std::filesystem::path downloadDirectory = loginFile.parent_path() / "downloads";
     assert(!std::filesystem::exists(downloadDirectory));
+    std::filesystem::create_directory(downloadDirectory);
+    const auto legacyPartial = [&](int index) {
+        return downloadDirectory / (".download-" + std::to_string(index) + ".part");
+    };
+    for (int index = 0; index < 128; ++index)
+        std::ofstream(legacyPartial(index)) << "interrupted";
     jellyfin::DownloadProgress downloadProgress;
     const auto downloaded = jellyfin::download(session, movies.items[0], downloadProgress);
+    for (int index = 0; index < 128; ++index) {
+        std::ifstream partial(legacyPartial(index));
+        std::string contents;
+        partial >> contents;
+        assert(contents == "interrupted");
+        partial.close();
+        assert(std::filesystem::remove(legacyPartial(index)));
+    }
     const std::string expectedMedia = "fixture-video-data";
     assert(std::filesystem::path(downloaded) == downloadDirectory / "Movie 01 [movie-01].mp4");
     assert(downloadProgress.received == expectedMedia.size() && downloadProgress.total == expectedMedia.size());
@@ -269,8 +388,9 @@ int main(int argc, char** argv)
     assert(jellyfin::downloadedFiles().empty() && jellyfin::downloadStorage().downloaded == 0);
     assert(std::filesystem::remove(partial) && std::filesystem::remove(foreign) && std::filesystem::is_empty(downloadDirectory));
 
+    std::filesystem::rename(loginFile, loginBackup);
     jellyfin::forgetLogin();
-    assert(!jellyfin::loadLogin() && !std::filesystem::exists(loginFile));
+    assert(!jellyfin::loadLogin() && !std::filesystem::exists(loginFile) && !std::filesystem::exists(loginBackup));
     jellyfin::signOut(restored->session);
     expectError(401, [&] { jellyfin::libraries(session); });
     std::ofstream(loginFile) << "{\"server\":\"http://example.invalid\"}";

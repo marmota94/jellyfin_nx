@@ -219,9 +219,15 @@ public:
         if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             auto data = job.get();
             if (sessionGeneration == requestGeneration) {
-                if (cache.size() == 36)
-                    cache.pop_front();
-                cache.push_back({std::move(pendingId), std::move(pendingTag), std::move(data), pendingBackdrop});
+                if (data) {
+                    if (cache.size() == 36)
+                        cache.pop_front();
+                    cache.push_back({std::move(pendingId), std::move(pendingTag), std::move(*data), pendingBackdrop});
+                } else {
+                    for (auto& tile : tiles)
+                        if (tile.id == pendingId && tile.tag == pendingTag && tile.backdrop == pendingBackdrop)
+                            tile.loaded = true;
+                }
             }
         }
         if ((viewport && viewport->getHeight() <= 0) || session.token.empty())
@@ -267,13 +273,17 @@ public:
             pendingBackdrop = tile.backdrop;
             requestGeneration = sessionGeneration;
             try {
-                job = std::async(std::launch::async, [session, id = tile.id, tag = tile.tag, backdrop = tile.backdrop] {
-                    try {
-                        return backdrop ? jellyfin::backdrop(session, id, tag) : jellyfin::poster(session, id, tag);
-                    } catch (const std::exception&) {
-                        return std::string{};
-                    }
-                });
+                job = std::async(std::launch::async,
+                    [session, id = tile.id, tag = tile.tag, backdrop = tile.backdrop]() -> std::optional<std::string> {
+                        try {
+                            return backdrop ? jellyfin::backdrop(session, id, tag) : jellyfin::poster(session, id, tag);
+                        } catch (const jellyfin::Error& error) {
+                            if (error.status == 404)
+                                return std::string{};
+                        } catch (const std::exception&) {
+                        }
+                        return std::nullopt;
+                    });
             } catch (const std::system_error&) {
                 tile.loaded = true;
             }
@@ -320,7 +330,7 @@ private:
     int viewportRowHeight = RowHeight;
     std::vector<Tile> tiles;
     std::deque<Entry> cache;
-    std::future<std::string> job;
+    std::future<std::optional<std::string>> job;
     std::string pendingId, pendingTag;
     bool pendingBackdrop = false;
     unsigned sessionGeneration = 0;
