@@ -152,7 +152,6 @@ struct Reply {
     std::optional<update::Release> release;
     std::optional<jellyfin::VideoSource> videoSource;
     std::string textSubtitle;
-    std::optional<int> textSubtitleIndex;
     std::string error;
     long status = 0;
 };
@@ -664,13 +663,12 @@ private:
         switch (operation) {
             case Operation::PrepareVideo:
                 externalSubtitle = std::move(reply.textSubtitle);
-                if (reply.textSubtitleIndex) {
-                    videoOptions.subtitleIndex = reply.textSubtitleIndex;
-                    videoOptions.separateSubtitle = true;
-                }
+                videoOptions.separateSubtitle = !externalSubtitle.empty();
                 videoStream = std::move(reply.videoSource);
-                if (videoStream)
+                if (videoStream) {
+                    videoOptions.subtitleIndex = videoStream->subtitleIndex;
                     screen = Screen::Video;
+                }
                 break;
             case Operation::Check:
                 message = "app/connection_ok"_i18n;
@@ -1051,6 +1049,7 @@ private:
         requestedSubtitle = -1;
         externalSubtitle.clear();
         videoOptions = {};
+        videoOptions.clientSubtitlesOnly = true;
         videoOptions.videoBitrate = preferences.videoBitrate;
         if (selectedHomeTile == "home-resume-" + selected.id) {
             videoOptions.startSeconds = selected.playbackPositionSeconds;
@@ -1074,7 +1073,6 @@ private:
                         try {
                             reply.textSubtitle = jellyfin::textSubtitle(connection, item, *version, *index);
                             if (!reply.textSubtitle.empty()) {
-                                reply.textSubtitleIndex = index;
                                 startupOptions.subtitleIndex = index;
                                 startupOptions.separateSubtitle = true;
                             }
@@ -1121,9 +1119,9 @@ private:
         refreshAfterPlayback = true;
     }
 
-    void subtitleRequestFailed()
+    void subtitleRequestFailed(const std::string& message = "video/text_subtitle_failed"_i18n)
     {
-        auto* dialog = new Dialog("video/text_subtitle_failed"_i18n);
+        auto* dialog = new Dialog(message);
         dialog->addButton("hints/ok"_i18n, [] {});
         dialog->open();
     }
@@ -1143,11 +1141,7 @@ private:
             auto options = videoOptions;
             options.subtitleIndex = index;
             options.separateSubtitle = true;
-            const bool burned = !videoStream->directPlay && !videoOptions.separateSubtitle &&
-                videoStream->subtitleIndex.value_or(-1) >= 0;
-            const bool applied = burned ? restartVideo(options, video->position(), video->isPaused())
-                                        : video->setExternalSubtitle(text);
-            if (!applied) {
+            if (!video->setExternalSubtitle(text)) {
                 subtitleRequestFailed();
                 return;
             }
@@ -1188,6 +1182,7 @@ private:
             }
             finishVideo(lastPosition);
             videoFinished = false;
+            options.subtitleIndex = stream.subtitleIndex;
             videoStream = std::move(stream);
             videoOptions = options;
             videoStartPaused = paused;
@@ -1254,7 +1249,7 @@ private:
             const auto& language = subtitles ? preferences.subtitles : preferences.audio;
             labels.push_back(language.empty() ? "app/server_default"_i18n
                 : language == "off" ? "app/off"_i18n : getStr("video/preferred_track", language));
-            values.push_back(std::nullopt);
+            values.push_back(subtitles && language == "off" ? std::optional<int>{-1} : std::nullopt);
             if (subtitles && language != "off") {
                 labels.push_back("app/off"_i18n);
                 values.push_back(-1);
@@ -1297,7 +1292,7 @@ private:
             if (subtitles) {
                 requestedSubtitle = -1;
                 options.separateSubtitle = false;
-                if (value && *value < 0 && videoOptions.separateSubtitle && video->clearExternalSubtitle()) {
+                if (value && *value < 0 && video->clearExternalSubtitle()) {
                     externalSubtitle.clear();
                     videoOptions = options;
                     preferences.subtitles = "off";
@@ -1308,10 +1303,14 @@ private:
                     const auto index = value ? value : jellyfin::preferredTextSubtitle(*version, preferences.subtitles);
                     const auto track = index ? std::ranges::find(version->subtitles, *index, &jellyfin::MediaTrack::index)
                                              : version->subtitles.end();
-                    if (track != version->subtitles.end() && jellyfin::isTextSubtitle(*track)) {
+                    if (track != version->subtitles.end()) {
                         nativeSubtitleSelected = videoStream->directPlay && video->selectTrack(true, *index);
+                        if (!nativeSubtitleSelected && !jellyfin::isTextSubtitle(*track)) {
+                            subtitleRequestFailed("video/subtitle_unavailable_locally"_i18n);
+                            return;
+                        }
                     }
-                    if (track != version->subtitles.end() && jellyfin::isTextSubtitle(*track) && !nativeSubtitleSelected) {
+                    if (track != version->subtitles.end() && !nativeSubtitleSelected) {
                         if (subtitleJob.valid()) {
                             subtitleRequestFailed();
                             return;

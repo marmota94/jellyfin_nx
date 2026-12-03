@@ -927,7 +927,8 @@ VideoSource videoSource(const Session& session, const Item& item, const MediaVer
     const auto audioIndex = selectTrack(&MediaVersion::audio, options.audioIndex, audio);
     const auto subtitleIndex = selectTrack(&MediaVersion::subtitles,
         subtitles == "off" && !options.subtitleIndex ? -1 : options.subtitleIndex, subtitles);
-    const bool burnSubtitles = !options.separateSubtitle && subtitleIndex && *subtitleIndex >= 0;
+    const bool disableServerSubtitles = options.clientSubtitlesOnly || options.separateSubtitle;
+    const bool burnSubtitles = !disableServerSubtitles && subtitleIndex && *subtitleIndex >= 0;
     const bool seeking = options.startSeconds > 0;
     const bool original = options.videoBitrate == VideoBitrateOriginal;
     const bool canCopy = !burnSubtitles && !seeking;
@@ -966,13 +967,14 @@ VideoSource videoSource(const Session& session, const Item& item, const MediaVer
         url += "&StartTimeTicks=" + std::to_string(std::llround(options.startSeconds * TicksPerSecond));
     if (audioIndex && *audioIndex >= 0)
         url += "&AudioStreamIndex=" + std::to_string(*audioIndex);
-    if (options.separateSubtitle)
+    if (disableServerSubtitles)
         url += "&SubtitleStreamIndex=-1";
     else if (subtitleIndex)
         url += (burnSubtitles ? "&SubtitleMethod=Encode&SubtitleStreamIndex=" : "&SubtitleStreamIndex=") +
             std::to_string(*subtitleIndex);
     return {std::move(url), authorizationFor(session), false, playSessionId, sourceId,
-            audioIndex, subtitleIndex, {}, {}};
+            audioIndex, options.clientSubtitlesOnly && !options.separateSubtitle ? std::optional<int>{-1} : subtitleIndex,
+            {}, {}};
 }
 
 VideoSource negotiateVideoSource(const Session& session, const Item& item, const MediaVersion* version,
@@ -1001,7 +1003,7 @@ VideoSource negotiateVideoSource(const Session& session, const Item& item, const
                 {{"Format", "ass"}, {"Method", "Embed"}}})}}}};
     if (fallback.audioIndex)
         payload["AudioStreamIndex"] = *fallback.audioIndex;
-    if (options.separateSubtitle)
+    if (options.clientSubtitlesOnly || options.separateSubtitle)
         payload["SubtitleStreamIndex"] = -1;
     else if (fallback.subtitleIndex)
         payload["SubtitleStreamIndex"] = *fallback.subtitleIndex;
@@ -1022,8 +1024,17 @@ VideoSource negotiateVideoSource(const Session& session, const Item& item, const
             // Construct a local route, never pass server-provided URLs to the authenticated player.
             auto url = base + "/Videos/" + item.id + "/stream." + version->container + "?Static=true&MediaSourceId=" +
                        fallback.mediaSourceId + "&PlaySessionId=" + playSessionId;
+            auto subtitleIndex = fallback.subtitleIndex;
+            if (options.clientSubtitlesOnly && !options.separateSubtitle) {
+                subtitleIndex = options.subtitleIndex;
+                if (!subtitleIndex && subtitles == "off")
+                    subtitleIndex = -1;
+                if (!subtitleIndex)
+                    if (const auto* track = preferredTrack(version->subtitles, subtitles))
+                        subtitleIndex = track->index;
+            }
             return {std::move(url), std::move(fallback.authorization), true, playSessionId,
-                    std::move(fallback.mediaSourceId), fallback.audioIndex, fallback.subtitleIndex,
+                    std::move(fallback.mediaSourceId), fallback.audioIndex, subtitleIndex,
                     getIndex(source, "DefaultAudioStreamIndex"), getIndex(source, "DefaultSubtitleStreamIndex")};
         }
     } catch (const Error& error) {

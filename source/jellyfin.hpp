@@ -133,6 +133,7 @@ struct VideoOptions {
     int videoBitrate = VideoBitrateDefault;
     double startSeconds = 0;
     bool separateSubtitle = false;
+    bool clientSubtitlesOnly = false;
 };
 
 struct Shelf {

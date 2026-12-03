@@ -58,7 +58,9 @@ resources bundled inside it.
    Auto, Original, and four fixed rates. Original tries Direct Play for
    compatible files and uses the server stream when necessary. Direct Play
    supports in-place seeking and track changes when those tracks are available.
-   Local subtitle tracks use the size and background selected in Player settings.
+   Text subtitles render in the player using the size and background selected
+   in Player settings. Image-based tracks can play when available to the local
+   decoder.
    Playback progress is saved to Jellyfin for Continue Watching.
    Use the watch and favorite actions to update Jellyfin. When Jellyfin provides
    a remote trailer, **Trailer** shows a QR code to open it on a phone.
@@ -74,7 +76,7 @@ resources bundled inside it.
    background, or enable the poster screensaver. **Player** saves default
    bitrate, audio and subtitle languages, and the subtitle style preview.
    Changes to bitrate or track language during playback carry into the next
-   episode. Burned-in subtitles use Jellyfin's rendering.
+   episode.
    Press **+** to exit.
 
 **Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
@@ -92,9 +94,27 @@ with UTC timestamps and diagnostic codes. It keeps the current log and one
 previous log, each capped at 256 KiB. After reproducing a problem, copy the
 log from the SD card or retrieve it over FTP. The log omits credentials,
 server URLs, account names, and media titles.
+
 HTTPS verifies the certificate and hostname. The NRO includes the
 [Let's Encrypt ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/)
 for Switch firmware whose trust store lacks them.
+
+### Switch playback tests
+
+Use the [standalone Switch playback benchmark](tools/switch-playback-bench/)
+to compare codec, source bitrate, and software render size with generated
+clips on the console. It keeps network and Jellyfin out of the measurement.
+In Jellyfin NX, use **Y** during playback to check whether the same scene is
+playing directly or through a server stream, and collect the app log to
+compare playback performance and audio state.
+
+Search the log for `video_perf`. Each 10-second window includes the number
+of frames rendered, average software render and texture-upload time in
+microseconds, and cumulative decoder and renderer drops when available.
+The log also records source and output sizes, active hardware decoder, bitrate,
+buffering, and A/V sync where mpv exposes them. On Switch, the main-thread
+CPU counters include its time on core #2, the third core. They measure this
+thread's contribution, while a system overlay measures total core load.
 
 ## GitHub Releases
 

@@ -29,5 +29,6 @@
   "debug_tracks": "Pistas de audio seleccionadas: {}/{} · Códec: {}",
   "debug_audio": "Decodificado: {} Hz · Salida: {} / {} Hz",
   "debug_timing": "Posición: {} · Fotogramas perdidos: {}",
-  "text_subtitle_failed": "No se pudieron cargar los subtítulos de texto."
+  "text_subtitle_failed": "No se pudieron cargar los subtítulos de texto.",
+  "subtitle_unavailable_locally": "El reproductor no puede mostrar esta pista en la transmisión actual. Elige un subtítulo de texto."
 }

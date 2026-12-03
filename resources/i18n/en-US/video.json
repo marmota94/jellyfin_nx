@@ -29,5 +29,6 @@
   "debug_tracks": "Audio tracks selected: {}/{} · Codec: {}",
   "debug_audio": "Decoded: {} Hz · Output: {} / {} Hz",
   "debug_timing": "Position: {} · Dropped frames: {}",
-  "text_subtitle_failed": "Could not load text subtitles."
+  "text_subtitle_failed": "Could not load text subtitles.",
+  "subtitle_unavailable_locally": "This subtitle cannot be rendered by the player for the current stream. Choose a text subtitle."
 }

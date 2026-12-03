@@ -16,12 +16,17 @@
 #include <optional>
 #include <string_view>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include <curl/curl.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <mpv/stream_cb.h>
+
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
 
 namespace {
 
@@ -572,6 +577,7 @@ struct VideoPlayer::Playback {
 
     void stop()
     {
+        logPerformance(true);
         loaded = false;
         if (streams.current)
             streams.current->stopping = true;
@@ -780,6 +786,112 @@ struct VideoPlayer::Playback {
             diagnostics::log("video", "audio_device_rate", static_cast<long>(rate));
     }
 
+    using Clock = std::chrono::steady_clock;
+
+    void logPerformance(bool flush = false)
+    {
+        if (!handle || performance.since == Clock::time_point{})
+            return;
+        const auto now = Clock::now();
+        const auto elapsed = now - performance.since;
+        if (!flush && elapsed < std::chrono::seconds(10))
+            return;
+
+        diagnostics::log("video_perf", "window_ms",
+                         std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+        diagnostics::log("video_perf", "frames", performance.frames);
+        if (performance.frames) {
+            diagnostics::log("video_perf", "software_render_avg_us", performance.renderUs / performance.frames);
+            diagnostics::log("video_perf", "upload_avg_us", performance.uploadUs / performance.frames);
+            diagnostics::log("video_perf", "upload_peak_us", performance.uploadPeakUs);
+        }
+        const auto count = [this](const char* property, const char* event) {
+            std::int64_t value = 0;
+            if (mpv_get_property(handle, property, MPV_FORMAT_INT64, &value) >= 0)
+                diagnostics::log("video_perf", event, static_cast<long>(value));
+        };
+        const auto scaled = [this](const char* property, const char* event, double unit) {
+            double value = 0;
+            if (mpv_get_property(handle, property, MPV_FORMAT_DOUBLE, &value) >= 0 &&
+                std::isfinite(value) && std::abs(value * unit) <= 1'000'000'000)
+                diagnostics::log("video_perf", event, std::lround(value * unit));
+        };
+        count("decoder-frame-drop-count", "decoder_drops_total");
+        count("frame-drop-count", "renderer_drops_total");
+        scaled("video-bitrate", "video_kbps", 0.001);
+        scaled("estimated-vf-fps", "stream_fps_milli", 1000);
+        scaled("demuxer-cache-duration", "cache_ms", 1000);
+        scaled("avsync", "av_sync_ms", 1000);
+        diagnostics::log("video_perf", "buffering", buffering);
+        diagnostics::log("video_perf", "paused", paused);
+#ifdef __SWITCH__
+        for (const auto [index, subId, name] : {
+                 std::tuple{0, static_cast<u64>(TickCountInfo_Total), "main_cpu_percent"},
+                 std::tuple{1, static_cast<u64>(TickCountInfo_Core2), "main_core2_cpu_percent"}}) {
+            const auto ticks = mainThreadTicks(subId);
+            const auto previous = performance.mainTicks[index];
+            if (ticks && previous && *ticks >= *previous && elapsed > std::chrono::milliseconds(0)) {
+                const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+                const double percent = 100.0 * armTicksToNs(*ticks - *previous) / ns;
+                diagnostics::log("video_perf", name, std::lround(percent));
+            }
+        }
+#endif
+        performance = {};
+        if (!flush)
+            startPerformanceWindow(now);
+    }
+
+    void startPerformanceWindow(Clock::time_point now)
+    {
+        performance.since = now;
+#ifdef __SWITCH__
+        performance.mainTicks = {mainThreadTicks(TickCountInfo_Total), mainThreadTicks(TickCountInfo_Core2)};
+#endif
+    }
+
+#ifdef __SWITCH__
+    static std::optional<u64> mainThreadTicks(u64 subId)
+    {
+        const auto info = hosversionAtLeast(13, 0, 0) ? InfoType_ThreadTickCount : InfoType_ThreadTickCountDeprecated;
+        u64 ticks = 0;
+        if (R_SUCCEEDED(svcGetInfo(&ticks, info, CUR_THREAD_HANDLE, subId)))
+            return ticks;
+        return std::nullopt;
+    }
+#endif
+
+    void logVideoFormat()
+    {
+        diagnostics::log("video_perf", streams.current->seekable ? "direct_play" : "server_stream");
+        diagnostics::log("video_perf", "render_width", Width);
+        diagnostics::log("video_perf", "render_height", Height);
+        std::int64_t value = 0;
+        if (mpv_get_property(handle, "video-params/w", MPV_FORMAT_INT64, &value) >= 0)
+            diagnostics::log("video_perf", "source_width", static_cast<long>(value));
+        if (mpv_get_property(handle, "video-params/h", MPV_FORMAT_INT64, &value) >= 0)
+            diagnostics::log("video_perf", "source_height", static_cast<long>(value));
+        if (char* codec = mpv_get_property_string(handle, "video-format")) {
+            const std::string_view name(codec);
+            using CodecEvent = std::pair<std::string_view, const char*>;
+            constexpr CodecEvent codecs[]{{"h264", "codec_h264"}, {"hevc", "codec_hevc"},
+                {"vp9", "codec_vp9"}, {"av1", "codec_av1"}};
+            const auto match = std::ranges::find(codecs, name, &CodecEvent::first);
+            diagnostics::log("video_perf", match == std::end(codecs) ? "codec_other" : match->second);
+            mpv_free(codec);
+        }
+        if (char* decoder = mpv_get_property_string(handle, "hwdec-current")) {
+            const std::string_view name(decoder);
+            if (name == "nvtegra" || name == "nvtegra-copy")
+                diagnostics::log("video_perf", name == "nvtegra-copy" ? "hwdec_nvtegra_copy" : "hwdec_nvtegra");
+            else
+                diagnostics::log("video_perf", name == "no" ? "hwdec_software" : "hwdec_other");
+            mpv_free(decoder);
+        } else {
+            diagnostics::log("video_perf", "hwdec_unknown");
+        }
+    }
+
     void tick()
     {
         if (!loaded)
@@ -829,6 +941,10 @@ struct VideoPlayer::Playback {
                 state = paused ? State::Paused : State::Playing;
                 updatePlaybackMode();
                 showState();
+                if (performance.since == Clock::time_point{}) {
+                    logVideoFormat();
+                    startPerformanceWindow(Clock::now());
+                }
             } else if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 updatePlaybackMode();
             } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
@@ -837,6 +953,7 @@ struct VideoPlayer::Playback {
                 const auto& result = *static_cast<const mpv_event_end_file*>(event->data);
                 if (result.playlist_entry_id != activeEntry)
                     continue;
+                logPerformance(true);
                 state = result.reason == MPV_END_FILE_REASON_EOF && !streams.current->failed ? State::Ended : State::Failed;
                 if (state == State::Ended)
                     diagnostics::log("video", "ended");
@@ -866,6 +983,7 @@ struct VideoPlayer::Playback {
         }
         if (debugPanel->getVisibility() == Visibility::VISIBLE && Clock::now() - debugUpdated >= std::chrono::seconds(1))
             updateDebugPanel();
+        logPerformance();
         if (!renderer || !renderPending.exchange(false))
             return;
         if (!(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME))
@@ -877,7 +995,18 @@ private:
     static constexpr int Width = 640;
     static constexpr int Height = 360;
 
-    using Clock = std::chrono::steady_clock;
+    struct {
+        Clock::time_point since{};
+        long frames = 0;
+        long renderUs = 0;
+        long uploadUs = 0;
+        long uploadPeakUs = 0;
+#ifdef __SWITCH__
+        std::array<std::optional<u64>, 2> mainTicks;
+#endif
+    } performance;
+    Clock::time_point openedAt{};
+
     enum class State { Opening, Playing, Paused, Ended, Failed };
     State state = State::Opening;
     VideoPlayer& view;
@@ -1126,6 +1255,8 @@ private:
             return false;
         }
 
+        const bool hadPerformanceWindow = performance.since != Clock::time_point{};
+        logPerformance(true);
         std::shared_ptr<StreamSource> previous;
         {
             std::lock_guard lock(streams.mutex);
@@ -1140,6 +1271,8 @@ private:
             int previousPause = paused;
             mpv_set_property(handle, "pause", MPV_FORMAT_FLAG, &previousPause);
             diagnostics::log("video", "mpv_load_failed", result);
+            if (hadPerformanceWindow)
+                startPerformanceWindow(Clock::now());
             return false;
         }
 
@@ -1148,6 +1281,7 @@ private:
             double delay = 0;
             mpv_set_property(handle, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
         }
+        openedAt = Clock::now();
         diagnostics::log("video", "loading");
         loadCommand = id;
         awaitingStart = true;
@@ -1287,11 +1421,26 @@ private:
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &waitForTarget},
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
+        const auto begin = Clock::now();
         if (mpv_render_context_render(renderer, parameters) < 0)
             return;
         for (size_t alpha = 3; alpha < Width * Height * 4; alpha += 4)
             pixels.get()[alpha] = 255;
+        const auto renderEnd = Clock::now();
         picture->setImageFromRGBA(pixels.get(), Width, Height);
+        const auto uploadEnd = Clock::now();
+        if (openedAt != Clock::time_point{} && performance.since != Clock::time_point{}) {
+            diagnostics::log("video_perf", "first_frame_ms",
+                             std::chrono::duration_cast<std::chrono::milliseconds>(uploadEnd - openedAt).count());
+            openedAt = {};
+        }
+        if (performance.since != Clock::time_point{}) {
+            const long upload = std::chrono::duration_cast<std::chrono::microseconds>(uploadEnd - renderEnd).count();
+            ++performance.frames;
+            performance.renderUs += std::chrono::duration_cast<std::chrono::microseconds>(renderEnd - begin).count();
+            performance.uploadUs += upload;
+            performance.uploadPeakUs = std::max(performance.uploadPeakUs, upload);
+        }
         Application::requestRedraw();
     }
 };

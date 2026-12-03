@@ -205,6 +205,15 @@ int main(int argc, char** argv)
     assert(separate.subtitleIndex == 0 && separate.audioIndex == 1);
     assert(separate.url.find("SubtitleMethod") == std::string::npos &&
            separate.url.ends_with("SubtitleStreamIndex=-1"));
+    const auto unburnedImage = jellyfin::videoSource(session, movies.items[0], &imageSubtitles, "eng", "eng",
+        {.clientSubtitlesOnly = true});
+    assert(unburnedImage.subtitleIndex == -1 && unburnedImage.url.ends_with("SubtitleStreamIndex=-1"));
+    assert(unburnedImage.url.find("SubtitleMethod") == std::string::npos &&
+           unburnedImage.url.find("AllowVideoStreamCopy=true") != std::string::npos);
+    const auto unburnedOnFailure = jellyfin::videoSource(session, movies.items[0], &secondary, "eng", "eng",
+        {.clientSubtitlesOnly = true});
+    assert(unburnedOnFailure.subtitleIndex == -1 && unburnedOnFailure.url.ends_with("SubtitleStreamIndex=-1"));
+    assert(unburnedOnFailure.url.find("SubtitleMethod") == std::string::npos);
     const auto autoVideo = jellyfin::videoSource(session, movies.items[0], &secondary, {}, "off",
         {.videoBitrate = jellyfin::VideoBitrateAuto});
     assert(autoVideo.url.find("MaxWidth=1280&MaxHeight=720") != std::string::npos);
@@ -225,6 +234,11 @@ int main(int argc, char** argv)
     localDirectOptions.separateSubtitle = true;
     const auto localDirect = jellyfin::negotiateVideoSource(session, movies.items[0], &secondary, "eng", {}, localDirectOptions);
     assert(localDirect.directPlay && localDirect.subtitleIndex == 0);
+    auto clientImageOptions = directOptions;
+    clientImageOptions.clientSubtitlesOnly = true;
+    const auto clientImage = jellyfin::negotiateVideoSource(session, movies.items[0], &imageSubtitles,
+                                                            "eng", "eng", clientImageOptions);
+    assert(clientImage.directPlay && clientImage.subtitleIndex == 0);
     jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Start, 12.25, false, directOptions);
     jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Progress, 20, true, directOptions);
     jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Stop, 30, false, directOptions);
