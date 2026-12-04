@@ -4,9 +4,12 @@
 #include <aurore.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <vector>
+#include <utility>
 #include <string>
 
-enum class VideoSetting { Audio, Subtitles, Quality, Replay, Retry, SeekBack, SeekForward, NextEpisode };
+enum class VideoSetting { Audio, Subtitles, Quality, Replay, Retry, SeekBack, SeekForward, NextEpisode, Chapters, SubtitleDelay, SkipSegment };
 
 class VideoPlayer : public aurore::Box {
 public:
@@ -27,6 +30,7 @@ public:
     bool setExternalSubtitle(const std::string& srt);
     bool clearExternalSubtitle();
     int activeTrack(bool subtitles) const;
+    std::vector<std::pair<int,std::string>> tracks(bool subtitles) const;
     void setSubtitleStyle(int size, int backgroundPercent);
     std::string streamResolution() const;
     bool isPlaying() const;
@@ -34,6 +38,13 @@ public:
     bool isFailed() const;
     double position() const;
     bool isPaused() const;
+    void setPaused(bool paused);
+    void setSubtitleDelay(double seconds);
+    std::optional<double> previewPosition() const;
+    aurore::Image* previewImage();
+#ifdef JELLYFIN_NX_AUDIO_SWITCH_PROBE
+    void* diagnosticHandle() const;
+#endif
 
 private:
     struct Playback;

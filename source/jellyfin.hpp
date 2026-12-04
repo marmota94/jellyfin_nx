@@ -50,6 +50,7 @@ struct Item {
     int seasonNumber = -1;
     double runtimeSeconds = 0;
     double playbackPositionSeconds = 0;
+    int queuePosition = -1;
 };
 
 struct Page {
@@ -88,6 +89,27 @@ struct Person {
     std::string posterTag;
 };
 
+struct Chapter {
+    int index = 0;
+    std::string name;
+    std::string imageTag;
+    double startSeconds = 0;
+};
+
+struct MediaSegment {
+    std::string id;
+    std::string type;
+    double startSeconds = 0;
+    double endSeconds = 0;
+};
+
+struct Trickplay {
+    std::string mediaSourceId;
+    int width = 0, height = 0;
+    int tileWidth = 0, tileHeight = 0;
+    int thumbnailCount = 0, intervalMs = 0;
+};
+
 struct MediaDetails {
     std::string overview;
     std::string seriesName;
@@ -107,6 +129,8 @@ struct MediaDetails {
     bool played = false;
     bool favorite = false;
     double runtimeSeconds = 0;
+    std::vector<Chapter> chapters;
+    std::vector<Trickplay> trickplay;
 };
 
 struct VideoSource {
@@ -165,12 +189,22 @@ Page libraries(const Session& session);
 HomeFeed homeFeed(const Session& session, int shelfSize = 5);
 Page children(const Session& session, const std::string& parent, int start, int limit,
               const std::string& search = {}, Sort sort = Sort::Default);
+Page playlistTracks(const Session& session, const std::string& id, int start, int limit);
 Page searchAll(const Session& session, int start, int limit, const std::string& search,
                Sort sort = Sort::Default);
 std::optional<Item> nextEpisode(const Session& session, const Item& current,
                                 const std::atomic<bool>* cancelled = nullptr);
 MediaDetails mediaDetails(const Session& session, const Item& item,
                           const std::atomic<bool>* cancelled = nullptr);
+Item itemById(const Session& session, const std::string& id,
+              const std::atomic<bool>* cancelled = nullptr);
+std::vector<MediaSegment> mediaSegments(const Session& session, const Item& item,
+                                      const std::atomic<bool>* cancelled = nullptr);
+std::string chapterImage(const Session& session, const Item& item, const Chapter& chapter,
+                         const std::atomic<bool>* cancelled = nullptr);
+std::string trickplayImage(const Session& session, const Item& item, const Trickplay& trickplay,
+                          int page, const std::atomic<bool>* cancelled = nullptr);
+void syncOfflineProgress(const Session& session, const Item& item, double seconds, bool played);
 bool isTextSubtitle(const MediaTrack& track);
 std::optional<int> preferredTextSubtitle(const MediaVersion& version, std::string_view language);
 std::string textSubtitle(const Session& session, const Item& item, const MediaVersion& version,

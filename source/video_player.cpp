@@ -27,6 +27,9 @@
 #if defined(__SWITCH__)
 #include <switch.h>
 #endif
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+#include "video_deko.hpp"
+#endif
 
 namespace {
 
@@ -39,6 +42,35 @@ struct StreamSource {
     const std::string authorization;
     const bool seekable;
     const std::string uri;
+    const char* demuxer() const {
+        // Jellyfin Direct Play negotiation admits only MP4 and MKV. An empty
+        // demuxer-lavf-format is a forced empty format in mpv, not "auto".
+        const auto path=std::string_view(url).substr(0,url.find('?'));
+        if (authorization.empty() && path.starts_with("sdmc:/switch/jellyfin_nx/downloads/")) {
+            const auto dot = path.find_last_of('.');
+            auto ext = dot == std::string::npos ? std::string{} : std::string(path.substr(dot+1));
+            for (auto& c : ext) if (c >= 'A' && c <= 'Z') c += 'a'-'A';
+            if (ext == "mkv" || ext == "mka" || ext == "webm") return "matroska";
+            if (ext == "mp3" || ext == "mp2") return "mp3";
+            if (ext == "flac") return "flac";
+            if (ext == "ogg" || ext == "opus" || ext == "oga" || ext == "ogv") return "ogg";
+            if (ext == "wav") return "wav";
+            if (ext == "aif" || ext == "aiff") return "aiff";
+            if (ext == "avi") return "avi";
+            if (ext == "ts" || ext == "mts" || ext == "m2ts") return "mpegts";
+            if (ext == "mpeg" || ext == "mpg" || ext == "vob") return "mpeg";
+            if (ext == "aac") return "aac";
+            if (ext == "ac3") return "ac3";
+            if (ext == "eac3") return "eac3";
+            if (ext == "asf" || ext == "wmv" || ext == "wma") return "asf";
+            if (ext == "rm" || ext == "rmvb") return "rm";
+            if (ext == "ape") return "ape";
+            if (ext == "wv") return "wv";
+            if (ext == "flv") return "flv";
+            return "mov";
+        }
+        return seekable && path.ends_with(".mkv") ? "matroska" : "mp4";
+    }
     std::atomic_bool stopping = false;
     std::atomic_bool failed = false;
 };
@@ -359,6 +391,14 @@ struct VideoPlayer::Playback {
                 showControls();
         }));
         view.addView(picture);
+        seekPreview = new Image();
+        seekPreview->setDimensions(240,135);
+        seekPreview->setPositionType(PositionType::ABSOLUTE);
+        seekPreview->setPositionBottom(180);
+        seekPreview->setPositionLeft(28);
+        seekPreview->setScalingType(ImageScalingType::FIT);
+        seekPreview->setVisibility(Visibility::GONE);
+        view.addView(seekPreview);
 
         if (hasNextEpisode) {
             nextPrompt = new Box(Axis::ROW);
@@ -497,6 +537,9 @@ struct VideoPlayer::Playback {
             streamControls = {
                 control(controls, "video-audio", "\uE310", "app/audio"_i18n, VideoSetting::Audio),
                 control(controls, "video-subtitles", "\uE01C", "app/subtitles"_i18n, VideoSetting::Subtitles),
+                control(controls, "video-chapters", "\uE03B", "video/chapters"_i18n, VideoSetting::Chapters),
+                control(controls, "video-subtitle-delay", "\uE192", "video/subtitle_delay"_i18n, VideoSetting::SubtitleDelay),
+                control(controls, "video-skip-segment", "\uE044", "video/skip_segment"_i18n, VideoSetting::SkipSegment),
                 control(controls, "video-quality", "\uE429", "video/quality"_i18n, VideoSetting::Quality),
             };
         }
@@ -585,6 +628,9 @@ struct VideoPlayer::Playback {
             mpv_render_context_set_update_callback(context, nullptr, nullptr);
             mpv_render_context_free(context);
         }
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+        deko.reset();
+#endif
         if (auto* instance = std::exchange(handle, nullptr)) {
             mpv_terminate_destroy(instance);
             diagnostics::log("video", "stopped");
@@ -618,13 +664,13 @@ struct VideoPlayer::Playback {
             return false;
 
         // The server sends absolute timestamps. The progressive video clock starts at the seek position.
-        double delay = -startSeconds;
+        double delay = userSubtitleDelay - startSeconds;
         if (mpv_set_property_string(handle, "demuxer-lavf-format", "srt") < 0)
             return false;
         const auto source = "memory://" + srt;
         const char* args[]{"sub-add", source.c_str(), "select", nullptr};
         const int result = mpv_command(handle, args);
-        mpv_set_property_string(handle, "demuxer-lavf-format", streams.current->seekable ? "" : "mp4");
+        mpv_set_property_string(handle, "demuxer-lavf-format", streams.current->demuxer());
         if (result < 0) {
             diagnostics::log("video", "external_subtitle_failed", result);
             return false;
@@ -639,6 +685,22 @@ struct VideoPlayer::Playback {
         mpv_set_property(handle, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
         diagnostics::log("video", "external_subtitle_loaded");
         return true;
+    }
+
+    std::optional<double> previewPosition() const { return scrubPosition; }
+    Image* previewImage() { return seekPreview; }
+
+    void setSubtitleDelay(double seconds)
+    {
+        userSubtitleDelay = std::isfinite(seconds) ? std::clamp(seconds, -60.0, 60.0) : 0;
+        double delay = userSubtitleDelay - (externalSubtitleId >= 0 ? startSeconds : 0);
+        if (handle) mpv_set_property(handle, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
+    }
+
+    void setPaused(bool value)
+    {
+        int flag = value;
+        if (handle) mpv_set_property(handle, "pause", MPV_FORMAT_FLAG, &flag);
     }
 
     bool clearExternalSubtitle()
@@ -656,7 +718,7 @@ struct VideoPlayer::Playback {
         const auto id = std::to_string(std::exchange(externalSubtitleId, -1));
         const char* args[]{"sub-remove", id.c_str(), nullptr};
         mpv_command(handle, args);
-        double delay = 0;
+        double delay = userSubtitleDelay;
         mpv_set_property(handle, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
     }
 
@@ -673,6 +735,29 @@ struct VideoPlayer::Playback {
         if (subtitles)
             removeExternalSubtitle();
         return true;
+    }
+
+    std::vector<std::pair<int,std::string>> tracks(bool subtitles) const
+    {
+        std::vector<std::pair<int,std::string>> result;
+        if (!handle) return result;
+        std::int64_t count = 0;
+        mpv_get_property(handle,"track-list/count",MPV_FORMAT_INT64,&count);
+        const auto text = [&](const std::string& key) {
+            char* raw = mpv_get_property_string(handle,key.c_str());
+            std::string value = raw ? raw : ""; mpv_free(raw); return value;
+        };
+        for (int i=0;i<std::min<std::int64_t>(count,128);++i) {
+            const auto base = "track-list/"+std::to_string(i)+"/";
+            if (text(base+"type") != (subtitles ? "sub" : "audio")) continue;
+            std::int64_t index=-1;
+            if (mpv_get_property(handle,(base+"ff-index").c_str(),MPV_FORMAT_INT64,&index)<0 || index<0 || index>4096) continue;
+            auto name = text(base+"title"); const auto lang=text(base+"lang");
+            if (name.empty()) name=text(base+"codec");
+            if (!lang.empty()) name += " ("+lang+")";
+            result.emplace_back(index,name.empty()?std::to_string(index):name);
+        }
+        return result;
     }
 
     int activeTrack(bool subtitles) const
@@ -801,9 +886,25 @@ struct VideoPlayer::Playback {
                          std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
         diagnostics::log("video_perf", "frames", performance.frames);
         if (performance.frames) {
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+            diagnostics::log("video_perf", "deko_render_avg_us", performance.renderUs / performance.frames);
+            if (deko) {
+                const auto stats=deko->stats();
+                const auto count=stats.frames-lastDekoStats.frames;
+                if (count) {
+                    diagnostics::log("video_perf","deko_reuse_wait_avg_us",(stats.waitUs-lastDekoStats.waitUs)/count);
+                    diagnostics::log("video_perf","deko_import_avg_us",(stats.importUs-lastDekoStats.importUs)/count);
+                    diagnostics::log("video_perf","deko_submit_avg_us",(stats.submitUs-lastDekoStats.submitUs)/count);
+                }
+                diagnostics::log("video_perf","deko_mapping_creates",stats.mappingCreates-lastDekoStats.mappingCreates);
+                diagnostics::log("video_perf","deko_mapping_hits",stats.mappingHits-lastDekoStats.mappingHits);
+                lastDekoStats=stats;
+            }
+#else
             diagnostics::log("video_perf", "software_render_avg_us", performance.renderUs / performance.frames);
             diagnostics::log("video_perf", "upload_avg_us", performance.uploadUs / performance.frames);
             diagnostics::log("video_perf", "upload_peak_us", performance.uploadPeakUs);
+#endif
         }
         const auto count = [this](const char* property, const char* event) {
             std::int64_t value = 0;
@@ -863,9 +964,12 @@ struct VideoPlayer::Playback {
 
     void logVideoFormat()
     {
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+        diagnostics::log("video_perf", "renderer_deko3d");
+#endif
         diagnostics::log("video_perf", streams.current->seekable ? "direct_play" : "server_stream");
-        diagnostics::log("video_perf", "render_width", Width);
-        diagnostics::log("video_perf", "render_height", Height);
+        diagnostics::log("video_perf", "render_width", renderWidth);
+        diagnostics::log("video_perf", "render_height", renderHeight);
         std::int64_t value = 0;
         if (mpv_get_property(handle, "video-params/w", MPV_FORMAT_INT64, &value) >= 0)
             diagnostics::log("video_perf", "source_width", static_cast<long>(value));
@@ -984,16 +1088,44 @@ struct VideoPlayer::Playback {
         if (debugPanel->getVisibility() == Visibility::VISIBLE && Clock::now() - debugUpdated >= std::chrono::seconds(1))
             updateDebugPanel();
         logPerformance();
-        if (!renderer || !renderPending.exchange(false))
+        if (!renderer)
             return;
-        if (!(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME))
+        bool resized = false;
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+        if (state == State::Failed && !deko)
+            return;
+        try {
+            resized = resizeRenderTarget();
+        } catch (const std::exception& error) {
+            diagnostics::log("video", "deko_resize_failed");
+            std::fprintf(stderr, "deko3d resize: %s\n", error.what());
+            state = State::Failed;
+            showState();
+            return;
+        }
+#endif
+        const bool pending = renderPending.exchange(false);
+        if (!pending && !resized)
+            return;
+        // A paused frame remains valid even when mpv has no new frame event.
+        // Re-render it once into a replacement output surface after docking.
+        if (!(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME) && !resized)
             return;
         drawFrame();
     }
 
+#ifdef JELLYFIN_NX_AUDIO_SWITCH_PROBE
+    void* diagnosticHandle() const { return handle; }
+#endif
 private:
-    static constexpr int Width = 640;
-    static constexpr int Height = 360;
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+    VideoDekoStats lastDekoStats{};
+    int renderWidth = 1280;
+    int renderHeight = 720;
+#else
+    static constexpr int renderWidth = 640;
+    static constexpr int renderHeight = 360;
+#endif
 
     struct {
         Clock::time_point since{};
@@ -1021,12 +1153,17 @@ private:
     double duration;
     mpv_handle* handle = nullptr;
     mpv_render_context* renderer = nullptr;
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+    std::unique_ptr<VideoDeko> deko;
+#endif
     std::unique_ptr<unsigned char, decltype(&std::free)> pixels{nullptr, std::free};
     std::atomic_bool renderPending = false;
     Image* picture = nullptr;
     Box* overlay = nullptr;
     Box* debugPanel = nullptr;
     std::array<Label*, 6> debugLines{};
+    Image* seekPreview = nullptr;
+    double userSubtitleDelay = 0;
     std::int64_t externalSubtitleId = -1;
     Clock::time_point debugUpdated{};
     Box* progressTrack = nullptr;
@@ -1035,7 +1172,7 @@ private:
     Button* seekBack = nullptr;
     Button* seekForward = nullptr;
     Button* nextEpisode = nullptr;
-    std::array<Button*, 3> streamControls{};
+    std::array<Button*, 6> streamControls{};
     Label* status = nullptr;
     Label* playbackMode = nullptr;
     Box* nextPrompt = nullptr;
@@ -1166,12 +1303,44 @@ private:
         }
     }
 
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+    bool resizeRenderTarget()
+    {
+        // Aurore updates the physical framebuffer size before the app tick;
+        // its logical content size stays independent of display resolution.
+        const auto physicalWidth = Application::framebufferWidth;
+        const auto physicalHeight = Application::framebufferHeight;
+        const int width = physicalWidth && physicalHeight ? static_cast<int>(std::min(physicalWidth, 1920u)) : 1280;
+        const int height = physicalWidth && physicalHeight ? static_cast<int>(std::min(physicalHeight, 1080u)) : 720;
+        if (deko && renderWidth == width && renderHeight == height)
+            return false;
+
+        // Destruction drains both queues, deletes the old NanoVG wrappers and
+        // clears picture. Do it before creating/registering replacement slots.
+        deko.reset();
+        deko = std::make_unique<VideoDeko>(*picture, width, height);
+        renderWidth = width;
+        renderHeight = height;
+        lastDekoStats = {};
+        diagnostics::log("video_perf", "render_width", renderWidth);
+        diagnostics::log("video_perf", "render_height", renderHeight);
+        Application::requestRedraw();
+        return true;
+    }
+#endif
+
     void initialize(const std::string& audio, const std::string& subtitles)
     {
         handle = mpv_create();
-        pixels.reset(static_cast<unsigned char*>(std::aligned_alloc(64, Width * Height * 4)));
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+        resizeRenderTarget();
+        if (!handle)
+            throw std::runtime_error("Could not allocate playback");
+#else
+        pixels.reset(static_cast<unsigned char*>(std::aligned_alloc(64, renderWidth * renderHeight * 4)));
         if (!handle || !pixels)
             throw std::runtime_error("Could not allocate playback");
+#endif
 
         setOption("config", "no");
         setOption("terminal", "no");
@@ -1182,7 +1351,15 @@ private:
         setOption("sub-auto", "no");
         setOption("audio-file-auto", "no");
         setOption("vo", "libmpv");
+        // Keep software conversions efficient for the desktop renderer and
+        // any format-conversion filters ahead of the Switch GPU backend.
+        setOption("sws-scaler", "bilinear");
+        setOption("sws-fast", "yes");
 #ifdef __SWITCH__
+        // Share NVTEGRA planes with deko3d; mpv can fall back to CPU decoding when
+        // NVTEGRA is unavailable for the source. RGB conversion stays on GPU.
+        setOption("hwdec", "nvtegra");
+        setOption("hwdec-codecs", "h264,hevc");
         // Use SDL's audio buffering before falling back to mpv's native HOS driver.
         setOption("ao", "sdl,hos");
 #else
@@ -1196,6 +1373,14 @@ private:
         setOption("audio-samplerate", "48000");
         setOption("audio-format", "s16");
         setOption("gapless-audio", "yes");
+#ifdef JELLYFIN_NX_AUDIO_SWITCH_PROBE
+        if (const char* gapless = std::getenv("JF_AUDIO_GAPLESS"))
+            setOption("gapless-audio", gapless);
+        if (const char* path = std::getenv("JF_AUDIO_LOG_FILE")) {
+            setOption("log-file", path);
+            setOption("msg-level", "all=warn,cplayer=debug,ao=debug,ad=debug,af=debug,demux=debug");
+        }
+#endif
         if (!audio.empty())
             setOption("alang", audio.c_str());
         if (subtitles == "off")
@@ -1212,7 +1397,11 @@ private:
         }
 
         mpv_render_param parameters[]{
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+            {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>("deko3d")},
+#else
             {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_SW)},
+#endif
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
         if (const int result = mpv_render_context_create(&renderer, handle, parameters); result < 0) {
@@ -1234,20 +1423,26 @@ private:
     {
         const auto id = ++nextLoadId;
         auto source = std::make_shared<StreamSource>(url, authorization, id, seekable);
+        const bool local = authorization.empty() && url.starts_with("sdmc:/switch/jellyfin_nx/downloads/")
+            && url.substr(35) != "." && url.substr(35) != ".." && url.find_last_of('/') == 34;
+        const std::string formats = local ? "mov,matroska,webm,srt,mp3,flac,ogg,wav,aiff,avi,mpegts,mpeg,aac,ac3,eac3,asf,rm,ape,wv,flv" : "mov,matroska,webm,srt";
+        const auto lavf = "enable_drefs=0,use_absolute_path=0,format_whitelist=%" + std::to_string(formats.size()) + "%" + formats;
+        if (mpv_set_property_string(handle,"demuxer-lavf-o",lavf.c_str()) < 0) return false;
+
         int targetPause = pause;
         if (const int result = mpv_set_property(handle, "pause", MPV_FORMAT_FLAG, &targetPause); result < 0) {
             diagnostics::log("video", "mpv_pause_failed", result);
             return false;
         }
 
-        // The progressive endpoint always returns MP4. Preserve its original
-        // demuxer selection while letting Direct Play probe the source format.
-        if (const int result = mpv_set_property_string(handle, "demuxer-lavf-format", seekable ? "" : "mp4");
+        // Select the known Jellyfin container explicitly, including after an
+        // external SRT temporarily changes the forced demuxer.
+        if (const int result = mpv_set_property_string(handle, "demuxer-lavf-format", source->demuxer());
             result < 0) {
             diagnostics::log("video", "demuxer_selection_failed", result);
             return false;
         }
-        diagnostics::log("video", seekable ? "demuxer_probe" : "demuxer_progressive_mp4");
+        diagnostics::log("video", seekable ? "demuxer_direct_container" : "demuxer_progressive_mp4");
 
         const auto start = seekable && position > 0 ? std::to_string(position) : std::string{"none"};
         if (const int result = mpv_set_property_string(handle, "start", start.c_str()); result < 0) {
@@ -1262,7 +1457,7 @@ private:
             std::lock_guard lock(streams.mutex);
             previous = std::exchange(streams.current, source);
         }
-        const char* command[]{"loadfile", source->uri.c_str(), "replace", nullptr};
+        const char* command[]{"loadfile", local ? source->url.c_str() : source->uri.c_str(), "replace", nullptr};
         if (const int result = mpv_command_async(handle, id, command); result < 0) {
             {
                 std::lock_guard lock(streams.mutex);
@@ -1278,7 +1473,7 @@ private:
 
         if (externalSubtitleId >= 0) {
             externalSubtitleId = -1;
-            double delay = 0;
+            double delay = userSubtitleDelay;
             mpv_set_property(handle, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
         }
         openedAt = Clock::now();
@@ -1409,25 +1604,40 @@ private:
 
     void drawFrame()
     {
-        // shortcut: a bounded software surface uploads into deko3d, upgrade to GPU rendering for higher resolutions.
-        int dimensions[]{Width, Height};
-        size_t stride = Width * 4;
+        // mpv owns timing and subtitle generation; the Switch backend uploads
+        // YUV planes and converts/scales/blends them in deko3d shaders.
+        int dimensions[]{renderWidth, renderHeight};
+#ifndef JELLYFIN_NX_DEKO_VIDEO
+        size_t stride = renderWidth * 4;
+#endif
         int waitForTarget = 0;
         mpv_render_param parameters[]{
             {MPV_RENDER_PARAM_SW_SIZE, dimensions},
+#ifdef JELLYFIN_NX_DEKO_VIDEO
+            {static_cast<mpv_render_param_type>(JF_MPV_DEKO_TARGET), &deko->target()},
+#else
             {MPV_RENDER_PARAM_SW_FORMAT, const_cast<char*>("rgb0")},
             {MPV_RENDER_PARAM_SW_STRIDE, &stride},
             {MPV_RENDER_PARAM_SW_POINTER, pixels.get()},
+#endif
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &waitForTarget},
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
         const auto begin = Clock::now();
-        if (mpv_render_context_render(renderer, parameters) < 0)
+        if (const int result = mpv_render_context_render(renderer, parameters); result < 0) {
+            diagnostics::log("video", "render_failed", result);
+            state = State::Failed;
+            showState();
             return;
-        for (size_t alpha = 3; alpha < Width * Height * 4; alpha += 4)
+        }
+#ifndef JELLYFIN_NX_DEKO_VIDEO
+        for (size_t alpha = 3; alpha < renderWidth * renderHeight * 4; alpha += 4)
             pixels.get()[alpha] = 255;
         const auto renderEnd = Clock::now();
-        picture->setImageFromRGBA(pixels.get(), Width, Height);
+        picture->setImageFromRGBA(pixels.get(), renderWidth, renderHeight);
+#else
+        const auto renderEnd = Clock::now();
+#endif
         const auto uploadEnd = Clock::now();
         if (openedAt != Clock::time_point{} && performance.since != Clock::time_point{}) {
             diagnostics::log("video_perf", "first_frame_ms",
@@ -1486,3 +1696,14 @@ bool VideoPlayer::isFailed() const { return player->isFailed(); }
 
 bool VideoPlayer::setExternalSubtitle(const std::string& srt) { return player->setExternalSubtitle(srt); }
 bool VideoPlayer::clearExternalSubtitle() { return player->clearExternalSubtitle(); }
+
+void VideoPlayer::setPaused(bool value) { player->setPaused(value); }
+void VideoPlayer::setSubtitleDelay(double seconds) { player->setSubtitleDelay(seconds); }
+
+std::optional<double> VideoPlayer::previewPosition() const { return player->previewPosition(); }
+aurore::Image* VideoPlayer::previewImage() { return player->previewImage(); }
+#ifdef JELLYFIN_NX_AUDIO_SWITCH_PROBE
+void* VideoPlayer::diagnosticHandle() const { return player->diagnosticHandle(); }
+#endif
+
+std::vector<std::pair<int,std::string>> VideoPlayer::tracks(bool subtitles) const { return player->tracks(subtitles); }

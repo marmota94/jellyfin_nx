@@ -30,5 +30,13 @@
   "debug_audio": "Decodificado: {} Hz · Salida: {} / {} Hz",
   "debug_timing": "Posición: {} · Fotogramas perdidos: {}",
   "text_subtitle_failed": "No se pudieron cargar los subtítulos de texto.",
-  "subtitle_unavailable_locally": "El reproductor no puede mostrar esta pista en la transmisión actual. Elige un subtítulo de texto."
+  "subtitle_unavailable_locally": "El reproductor no puede mostrar esta pista en la transmisión actual. Elige un subtítulo de texto.",
+  "chapters": "Capitulos",
+  "subtitle_delay": "Retraso de subtitulos (positivo = despues)",
+  "skip_segment": "Omitir intro / creditos",
+  "no_chapters": "Este video no tiene capitulos.",
+  "no_segment": "No hay intro o creditos en esta posicion.",
+  "autoplay": "Reproducir siguiente episodio automaticamente",
+  "episode_limit": "Episodios por sesion (No = sin limite)",
+  "autoplay_countdown": "Siguiente episodio en {} segundos"
 }

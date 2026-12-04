@@ -22,6 +22,9 @@ struct Preferences {
     bool groupLibraries = false;
     bool sidebarCollapsed = false;
     bool automaticUpdates = false;
+    bool autoplay = false;
+    bool remoteControl = false;
+    int episodeLimit = 0;
     int theme = 0;
     int titleBar = 0;
     int dashboardStyle = 0;
@@ -66,6 +69,10 @@ struct Preferences {
         read("groupLibraries", prefs.groupLibraries);
         read("sidebarCollapsed", prefs.sidebarCollapsed);
         read("automaticUpdates", prefs.automaticUpdates);
+        read("autoplay", prefs.autoplay);
+        read("remoteControl", prefs.remoteControl);
+        read("episodeLimit", prefs.episodeLimit);
+        if (prefs.episodeLimit < 0 || prefs.episodeLimit > 10) prefs.episodeLimit = 0;
         read("theme", prefs.theme);
         read("titleBar", prefs.titleBar);
         read("dashboardStyle", prefs.dashboardStyle);
@@ -122,6 +129,7 @@ struct Preferences {
             return false;
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
         file << nlohmann::json{{"posterColors", posterColors}, {"groupLibraries", groupLibraries}, {"automaticUpdates", automaticUpdates},
+            {"autoplay", autoplay}, {"remoteControl", remoteControl}, {"episodeLimit", episodeLimit},
             {"sidebarCollapsed", sidebarCollapsed}, {"theme", theme}, {"titleBar", titleBar}, {"pageSize", pageSize},
             {"audio", audio}, {"subtitles", subtitles}, {"videoBitrate", videoBitrate},
             {"language", language}, {"dashboardStyle", dashboardStyle}, {"shelfSize", shelfSize},

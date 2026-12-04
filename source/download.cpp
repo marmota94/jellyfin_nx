@@ -305,6 +305,14 @@ DownloadStorage downloadStorage()
     return usage;
 }
 
+std::string downloadedPath(const std::string& name)
+{
+    const auto files = downloadedFiles();
+    if (std::ranges::find(files, name, &DownloadFile::name) == files.end())
+        throw Error("Choose a completed download to play.");
+    return std::string(DownloadDirectory) + "/" + name;
+}
+
 void deleteDownload(const std::string& name)
 {
     if (!completedDownload(name))

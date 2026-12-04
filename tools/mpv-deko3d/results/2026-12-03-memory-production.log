@@ -1,0 +1,2400 @@
+2026-12-03T23:29:14Z video audio_tracks code=1
+2026-12-03T23:29:14Z video audio_tracks_selected code=1
+2026-12-03T23:29:14Z video audio_muted code=0
+2026-12-03T23:29:14Z video audio_device_rate code=48000
+2026-12-03T23:29:14Z video audio_reconfigured
+2026-12-03T23:29:14Z video audio_tracks code=1
+2026-12-03T23:29:14Z video audio_tracks_selected code=1
+2026-12-03T23:29:14Z video audio_muted code=0
+2026-12-03T23:29:14Z video audio_device_rate code=48000
+2026-12-03T23:29:14Z video audio_direct_play
+2026-12-03T23:29:14Z video audio_file_loaded
+2026-12-03T23:29:14Z video audio_tracks code=1
+2026-12-03T23:29:14Z video audio_tracks_selected code=1
+2026-12-03T23:29:14Z video audio_muted code=0
+2026-12-03T23:29:15Z video audio_decoded_rate code=48000
+2026-12-03T23:29:15Z video audio_device_rate code=48000
+2026-12-03T23:29:15Z video audio_playback_restart
+2026-12-03T23:29:15Z video audio_tracks code=1
+2026-12-03T23:29:15Z video audio_tracks_selected code=1
+2026-12-03T23:29:15Z video audio_muted code=0
+2026-12-03T23:29:15Z video audio_decoded_rate code=48000
+2026-12-03T23:29:15Z video audio_device_rate code=48000
+2026-12-03T23:29:15Z video playback_started
+2026-12-03T23:29:15Z video audio_output_sdl
+2026-12-03T23:29:15Z video audio_output_rate code=48000
+2026-12-03T23:29:15Z video audio_source_rate code=48000
+2026-12-03T23:29:15Z video_perf renderer_deko3d
+2026-12-03T23:29:15Z video_perf direct_play
+2026-12-03T23:29:15Z video_perf render_width code=1280
+2026-12-03T23:29:15Z video_perf render_height code=720
+2026-12-03T23:29:15Z video_perf source_width code=704
+2026-12-03T23:29:15Z video_perf source_height code=396
+2026-12-03T23:29:15Z video_perf codec_h264
+2026-12-03T23:29:15Z video_perf hwdec_nvtegra
+2026-12-03T23:29:15Z video_perf first_frame_ms code=1584
+2026-12-03T23:29:15Z video external_subtitle_loaded
+2026-12-03T23:29:15Z video_perf window_ms code=391
+2026-12-03T23:29:15Z video_perf frames code=7
+2026-12-03T23:29:15Z video_perf deko_render_avg_us code=1685
+2026-12-03T23:29:15Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:15Z video_perf deko_import_avg_us code=1160
+2026-12-03T23:29:15Z video_perf deko_submit_avg_us code=150
+2026-12-03T23:29:15Z video_perf deko_mapping_creates code=7
+2026-12-03T23:29:15Z video_perf deko_mapping_hits code=2
+2026-12-03T23:29:15Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:15Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:15Z video_perf stream_fps_milli code=24000
+2026-12-03T23:29:15Z video_perf cache_ms code=1003
+2026-12-03T23:29:15Z video_perf av_sync_ms code=0
+2026-12-03T23:29:15Z video_perf buffering code=0
+2026-12-03T23:29:15Z video_perf paused code=0
+2026-12-03T23:29:15Z video_perf main_cpu_percent code=3
+2026-12-03T23:29:15Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:16Z video stopped
+2026-12-03T23:29:17Z video demuxer_direct_container
+2026-12-03T23:29:17Z video loading
+2026-12-03T23:29:18Z video audio_reconfigured
+2026-12-03T23:29:18Z video audio_tracks code=1
+2026-12-03T23:29:18Z video audio_tracks_selected code=1
+2026-12-03T23:29:18Z video audio_muted code=0
+2026-12-03T23:29:18Z video audio_reconfigured
+2026-12-03T23:29:18Z video audio_tracks code=1
+2026-12-03T23:29:18Z video audio_tracks_selected code=1
+2026-12-03T23:29:18Z video audio_muted code=0
+2026-12-03T23:29:18Z video audio_decoded_rate code=44100
+2026-12-03T23:29:18Z video audio_device_rate code=48000
+2026-12-03T23:29:18Z video audio_direct_play
+2026-12-03T23:29:18Z video audio_file_loaded
+2026-12-03T23:29:18Z video audio_tracks code=1
+2026-12-03T23:29:18Z video audio_tracks_selected code=1
+2026-12-03T23:29:18Z video audio_muted code=0
+2026-12-03T23:29:18Z video audio_decoded_rate code=44100
+2026-12-03T23:29:18Z video audio_device_rate code=48000
+2026-12-03T23:29:18Z video audio_reconfigured
+2026-12-03T23:29:18Z video audio_tracks code=1
+2026-12-03T23:29:18Z video audio_tracks_selected code=1
+2026-12-03T23:29:18Z video audio_muted code=0
+2026-12-03T23:29:18Z video audio_decoded_rate code=44100
+2026-12-03T23:29:18Z video audio_device_rate code=48000
+2026-12-03T23:29:18Z video audio_playback_restart
+2026-12-03T23:29:18Z video audio_tracks code=1
+2026-12-03T23:29:18Z video audio_tracks_selected code=1
+2026-12-03T23:29:18Z video audio_muted code=0
+2026-12-03T23:29:18Z video audio_decoded_rate code=44100
+2026-12-03T23:29:18Z video audio_device_rate code=48000
+2026-12-03T23:29:18Z video playback_started
+2026-12-03T23:29:18Z video audio_output_sdl
+2026-12-03T23:29:18Z video audio_output_rate code=48000
+2026-12-03T23:29:18Z video audio_source_rate code=44100
+2026-12-03T23:29:18Z video_perf renderer_deko3d
+2026-12-03T23:29:18Z video_perf direct_play
+2026-12-03T23:29:18Z video_perf render_width code=1280
+2026-12-03T23:29:18Z video_perf render_height code=720
+2026-12-03T23:29:18Z video_perf source_width code=640
+2026-12-03T23:29:18Z video_perf source_height code=360
+2026-12-03T23:29:18Z video_perf codec_h264
+2026-12-03T23:29:18Z video_perf hwdec_nvtegra
+2026-12-03T23:29:18Z video nvtegra_shared_input
+2026-12-03T23:29:18Z video_perf first_frame_ms code=1381
+2026-12-03T23:29:19Z video external_subtitle_loaded
+2026-12-03T23:29:19Z video audio_playback_restart
+2026-12-03T23:29:19Z video audio_tracks code=1
+2026-12-03T23:29:19Z video audio_tracks_selected code=1
+2026-12-03T23:29:19Z video audio_muted code=0
+2026-12-03T23:29:19Z video audio_decoded_rate code=44100
+2026-12-03T23:29:19Z video audio_device_rate code=48000
+2026-12-03T23:29:19Z video playback_started
+2026-12-03T23:29:19Z video audio_output_sdl
+2026-12-03T23:29:19Z video audio_output_rate code=48000
+2026-12-03T23:29:19Z video audio_source_rate code=44100
+2026-12-03T23:29:19Z video audio_playback_restart
+2026-12-03T23:29:19Z video audio_tracks code=1
+2026-12-03T23:29:19Z video audio_tracks_selected code=1
+2026-12-03T23:29:19Z video audio_muted code=0
+2026-12-03T23:29:19Z video audio_decoded_rate code=44100
+2026-12-03T23:29:19Z video audio_device_rate code=48000
+2026-12-03T23:29:19Z video playback_started
+2026-12-03T23:29:19Z video audio_output_sdl
+2026-12-03T23:29:19Z video audio_output_rate code=48000
+2026-12-03T23:29:19Z video audio_source_rate code=44100
+2026-12-03T23:29:20Z video external_subtitle_loaded
+2026-12-03T23:29:20Z video demuxer_direct_container
+2026-12-03T23:29:20Z video_perf window_ms code=2053
+2026-12-03T23:29:20Z video_perf frames code=33
+2026-12-03T23:29:20Z video_perf deko_render_avg_us code=1517
+2026-12-03T23:29:20Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:29:20Z video_perf deko_import_avg_us code=405
+2026-12-03T23:29:20Z video_perf deko_submit_avg_us code=163
+2026-12-03T23:29:20Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:20Z video_perf deko_mapping_hits code=21
+2026-12-03T23:29:20Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:20Z video_perf renderer_drops_total code=1
+2026-12-03T23:29:20Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:20Z video_perf cache_ms code=1022
+2026-12-03T23:29:20Z video_perf av_sync_ms code=318
+2026-12-03T23:29:20Z video_perf buffering code=0
+2026-12-03T23:29:20Z video_perf paused code=0
+2026-12-03T23:29:20Z video_perf main_cpu_percent code=4
+2026-12-03T23:29:20Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:20Z video loading
+2026-12-03T23:29:21Z video audio_reconfigured
+2026-12-03T23:29:21Z video audio_tracks code=1
+2026-12-03T23:29:21Z video audio_tracks_selected code=1
+2026-12-03T23:29:21Z video audio_muted code=0
+2026-12-03T23:29:21Z video audio_device_rate code=48000
+2026-12-03T23:29:21Z video audio_reconfigured
+2026-12-03T23:29:21Z video audio_tracks code=1
+2026-12-03T23:29:21Z video audio_tracks_selected code=1
+2026-12-03T23:29:21Z video audio_muted code=0
+2026-12-03T23:29:21Z video audio_decoded_rate code=44100
+2026-12-03T23:29:21Z video audio_device_rate code=48000
+2026-12-03T23:29:21Z video audio_direct_play
+2026-12-03T23:29:21Z video audio_file_loaded
+2026-12-03T23:29:21Z video audio_tracks code=1
+2026-12-03T23:29:21Z video audio_tracks_selected code=1
+2026-12-03T23:29:21Z video audio_muted code=0
+2026-12-03T23:29:21Z video audio_decoded_rate code=44100
+2026-12-03T23:29:21Z video audio_device_rate code=48000
+2026-12-03T23:29:21Z video audio_playback_restart
+2026-12-03T23:29:21Z video audio_tracks code=1
+2026-12-03T23:29:21Z video audio_tracks_selected code=1
+2026-12-03T23:29:21Z video audio_muted code=0
+2026-12-03T23:29:22Z video audio_decoded_rate code=44100
+2026-12-03T23:29:22Z video audio_device_rate code=48000
+2026-12-03T23:29:22Z video playback_started
+2026-12-03T23:29:22Z video audio_output_sdl
+2026-12-03T23:29:22Z video audio_output_rate code=48000
+2026-12-03T23:29:22Z video audio_source_rate code=44100
+2026-12-03T23:29:22Z video_perf renderer_deko3d
+2026-12-03T23:29:22Z video_perf direct_play
+2026-12-03T23:29:22Z video_perf render_width code=1280
+2026-12-03T23:29:22Z video_perf render_height code=720
+2026-12-03T23:29:22Z video_perf source_width code=640
+2026-12-03T23:29:22Z video_perf source_height code=360
+2026-12-03T23:29:22Z video_perf codec_h264
+2026-12-03T23:29:22Z video_perf hwdec_nvtegra
+2026-12-03T23:29:22Z video_perf first_frame_ms code=1291
+2026-12-03T23:29:22Z video external_subtitle_loaded
+2026-12-03T23:29:22Z video audio_playback_restart
+2026-12-03T23:29:22Z video audio_tracks code=1
+2026-12-03T23:29:22Z video audio_tracks_selected code=1
+2026-12-03T23:29:22Z video audio_muted code=0
+2026-12-03T23:29:22Z video audio_decoded_rate code=44100
+2026-12-03T23:29:22Z video audio_device_rate code=48000
+2026-12-03T23:29:22Z video playback_started
+2026-12-03T23:29:22Z video audio_output_sdl
+2026-12-03T23:29:22Z video audio_output_rate code=48000
+2026-12-03T23:29:22Z video audio_source_rate code=44100
+2026-12-03T23:29:23Z video audio_playback_restart
+2026-12-03T23:29:23Z video audio_tracks code=1
+2026-12-03T23:29:23Z video audio_tracks_selected code=1
+2026-12-03T23:29:23Z video audio_muted code=0
+2026-12-03T23:29:23Z video audio_decoded_rate code=44100
+2026-12-03T23:29:23Z video audio_device_rate code=48000
+2026-12-03T23:29:23Z video playback_started
+2026-12-03T23:29:23Z video audio_output_sdl
+2026-12-03T23:29:23Z video audio_output_rate code=48000
+2026-12-03T23:29:23Z video audio_source_rate code=44100
+2026-12-03T23:29:23Z video external_subtitle_loaded
+2026-12-03T23:29:23Z video demuxer_direct_container
+2026-12-03T23:29:23Z video_perf window_ms code=1912
+2026-12-03T23:29:23Z video_perf frames code=26
+2026-12-03T23:29:23Z video_perf deko_render_avg_us code=1580
+2026-12-03T23:29:23Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:23Z video_perf deko_import_avg_us code=371
+2026-12-03T23:29:24Z video_perf deko_submit_avg_us code=162
+2026-12-03T23:29:24Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:24Z video_perf deko_mapping_hits code=18
+2026-12-03T23:29:24Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:24Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:24Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:24Z video_perf cache_ms code=1022
+2026-12-03T23:29:24Z video_perf av_sync_ms code=318
+2026-12-03T23:29:24Z video_perf buffering code=0
+2026-12-03T23:29:24Z video_perf paused code=0
+2026-12-03T23:29:24Z video_perf main_cpu_percent code=4
+2026-12-03T23:29:24Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:24Z video loading
+2026-12-03T23:29:25Z video audio_reconfigured
+2026-12-03T23:29:25Z video audio_tracks code=1
+2026-12-03T23:29:25Z video audio_tracks_selected code=1
+2026-12-03T23:29:25Z video audio_muted code=0
+2026-12-03T23:29:25Z video audio_device_rate code=48000
+2026-12-03T23:29:25Z video audio_reconfigured
+2026-12-03T23:29:25Z video audio_tracks code=1
+2026-12-03T23:29:25Z video audio_tracks_selected code=1
+2026-12-03T23:29:25Z video audio_muted code=0
+2026-12-03T23:29:25Z video audio_decoded_rate code=44100
+2026-12-03T23:29:25Z video audio_device_rate code=48000
+2026-12-03T23:29:25Z video audio_direct_play
+2026-12-03T23:29:25Z video audio_file_loaded
+2026-12-03T23:29:25Z video audio_tracks code=1
+2026-12-03T23:29:25Z video audio_tracks_selected code=1
+2026-12-03T23:29:25Z video audio_muted code=0
+2026-12-03T23:29:25Z video audio_decoded_rate code=44100
+2026-12-03T23:29:25Z video audio_device_rate code=48000
+2026-12-03T23:29:25Z video audio_playback_restart
+2026-12-03T23:29:25Z video audio_tracks code=1
+2026-12-03T23:29:25Z video audio_tracks_selected code=1
+2026-12-03T23:29:25Z video audio_muted code=0
+2026-12-03T23:29:25Z video audio_decoded_rate code=44100
+2026-12-03T23:29:25Z video audio_device_rate code=48000
+2026-12-03T23:29:25Z video playback_started
+2026-12-03T23:29:25Z video audio_output_sdl
+2026-12-03T23:29:25Z video audio_output_rate code=48000
+2026-12-03T23:29:25Z video audio_source_rate code=44100
+2026-12-03T23:29:25Z video_perf renderer_deko3d
+2026-12-03T23:29:25Z video_perf direct_play
+2026-12-03T23:29:25Z video_perf render_width code=1280
+2026-12-03T23:29:25Z video_perf render_height code=720
+2026-12-03T23:29:25Z video_perf source_width code=640
+2026-12-03T23:29:25Z video_perf source_height code=360
+2026-12-03T23:29:25Z video_perf codec_h264
+2026-12-03T23:29:25Z video_perf hwdec_nvtegra
+2026-12-03T23:29:25Z video_perf first_frame_ms code=1530
+2026-12-03T23:29:25Z video external_subtitle_loaded
+2026-12-03T23:29:26Z video audio_playback_restart
+2026-12-03T23:29:26Z video audio_tracks code=1
+2026-12-03T23:29:26Z video audio_tracks_selected code=1
+2026-12-03T23:29:26Z video audio_muted code=0
+2026-12-03T23:29:26Z video audio_decoded_rate code=44100
+2026-12-03T23:29:26Z video audio_device_rate code=48000
+2026-12-03T23:29:26Z video playback_started
+2026-12-03T23:29:26Z video audio_output_sdl
+2026-12-03T23:29:26Z video audio_output_rate code=48000
+2026-12-03T23:29:26Z video audio_source_rate code=44100
+2026-12-03T23:29:26Z video audio_playback_restart
+2026-12-03T23:29:26Z video audio_tracks code=1
+2026-12-03T23:29:26Z video audio_tracks_selected code=1
+2026-12-03T23:29:26Z video audio_muted code=0
+2026-12-03T23:29:26Z video audio_decoded_rate code=44100
+2026-12-03T23:29:26Z video audio_device_rate code=48000
+2026-12-03T23:29:26Z video playback_started
+2026-12-03T23:29:26Z video audio_output_sdl
+2026-12-03T23:29:26Z video audio_output_rate code=48000
+2026-12-03T23:29:26Z video audio_source_rate code=44100
+2026-12-03T23:29:27Z video external_subtitle_loaded
+2026-12-03T23:29:27Z video demuxer_direct_container
+2026-12-03T23:29:27Z video_perf window_ms code=1890
+2026-12-03T23:29:27Z video_perf frames code=27
+2026-12-03T23:29:27Z video_perf deko_render_avg_us code=1507
+2026-12-03T23:29:27Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:27Z video_perf deko_import_avg_us code=466
+2026-12-03T23:29:27Z video_perf deko_submit_avg_us code=166
+2026-12-03T23:29:27Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:27Z video_perf deko_mapping_hits code=19
+2026-12-03T23:29:27Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:27Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:27Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:27Z video_perf cache_ms code=1022
+2026-12-03T23:29:27Z video_perf av_sync_ms code=313
+2026-12-03T23:29:27Z video_perf buffering code=0
+2026-12-03T23:29:27Z video_perf paused code=0
+2026-12-03T23:29:27Z video_perf main_cpu_percent code=4
+2026-12-03T23:29:27Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:27Z video loading
+2026-12-03T23:29:28Z video audio_reconfigured
+2026-12-03T23:29:28Z video audio_tracks code=1
+2026-12-03T23:29:28Z video audio_tracks_selected code=1
+2026-12-03T23:29:28Z video audio_muted code=0
+2026-12-03T23:29:28Z video audio_device_rate code=48000
+2026-12-03T23:29:28Z video audio_reconfigured
+2026-12-03T23:29:28Z video audio_tracks code=1
+2026-12-03T23:29:28Z video audio_tracks_selected code=1
+2026-12-03T23:29:28Z video audio_muted code=0
+2026-12-03T23:29:28Z video audio_device_rate code=48000
+2026-12-03T23:29:28Z video audio_direct_play
+2026-12-03T23:29:28Z video audio_file_loaded
+2026-12-03T23:29:28Z video audio_tracks code=1
+2026-12-03T23:29:28Z video audio_tracks_selected code=1
+2026-12-03T23:29:28Z video audio_muted code=0
+2026-12-03T23:29:28Z video audio_decoded_rate code=44100
+2026-12-03T23:29:28Z video audio_device_rate code=48000
+2026-12-03T23:29:28Z video audio_playback_restart
+2026-12-03T23:29:28Z video audio_tracks code=1
+2026-12-03T23:29:28Z video audio_tracks_selected code=1
+2026-12-03T23:29:28Z video audio_muted code=0
+2026-12-03T23:29:28Z video audio_decoded_rate code=44100
+2026-12-03T23:29:28Z video audio_device_rate code=48000
+2026-12-03T23:29:28Z video playback_started
+2026-12-03T23:29:28Z video audio_output_sdl
+2026-12-03T23:29:28Z video audio_output_rate code=48000
+2026-12-03T23:29:28Z video audio_source_rate code=44100
+2026-12-03T23:29:28Z video_perf renderer_deko3d
+2026-12-03T23:29:28Z video_perf direct_play
+2026-12-03T23:29:28Z video_perf render_width code=1280
+2026-12-03T23:29:28Z video_perf render_height code=720
+2026-12-03T23:29:28Z video_perf source_width code=640
+2026-12-03T23:29:28Z video_perf source_height code=360
+2026-12-03T23:29:28Z video_perf codec_h264
+2026-12-03T23:29:28Z video_perf hwdec_nvtegra
+2026-12-03T23:29:28Z video_perf first_frame_ms code=1298
+2026-12-03T23:29:29Z video external_subtitle_loaded
+2026-12-03T23:29:29Z video_perf window_ms code=384
+2026-12-03T23:29:29Z video_perf frames code=7
+2026-12-03T23:29:29Z video_perf deko_render_avg_us code=1669
+2026-12-03T23:29:29Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:29Z video_perf deko_import_avg_us code=1343
+2026-12-03T23:29:29Z video_perf deko_submit_avg_us code=149
+2026-12-03T23:29:29Z video_perf deko_mapping_creates code=8
+2026-12-03T23:29:29Z video_perf deko_mapping_hits code=3
+2026-12-03T23:29:29Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:29Z video_perf renderer_drops_total code=0
+2026-12-03T23:29:29Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:29Z video_perf cache_ms code=1001
+2026-12-03T23:29:29Z video_perf av_sync_ms code=0
+2026-12-03T23:29:29Z video_perf buffering code=0
+2026-12-03T23:29:29Z video_perf paused code=0
+2026-12-03T23:29:29Z video_perf main_cpu_percent code=3
+2026-12-03T23:29:29Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:29Z video stopped
+2026-12-03T23:29:31Z video demuxer_direct_container
+2026-12-03T23:29:31Z video loading
+2026-12-03T23:29:32Z video audio_reconfigured
+2026-12-03T23:29:32Z video audio_tracks code=1
+2026-12-03T23:29:32Z video audio_tracks_selected code=1
+2026-12-03T23:29:32Z video audio_muted code=0
+2026-12-03T23:29:32Z video audio_reconfigured
+2026-12-03T23:29:32Z video audio_tracks code=1
+2026-12-03T23:29:32Z video audio_tracks_selected code=1
+2026-12-03T23:29:32Z video audio_muted code=0
+2026-12-03T23:29:32Z video audio_direct_play
+2026-12-03T23:29:32Z video audio_file_loaded
+2026-12-03T23:29:32Z video audio_tracks code=1
+2026-12-03T23:29:32Z video audio_tracks_selected code=1
+2026-12-03T23:29:32Z video audio_muted code=0
+2026-12-03T23:29:32Z video audio_reconfigured
+2026-12-03T23:29:32Z video audio_tracks code=1
+2026-12-03T23:29:32Z video audio_tracks_selected code=1
+2026-12-03T23:29:32Z video audio_muted code=0
+2026-12-03T23:29:32Z video audio_decoded_rate code=48000
+2026-12-03T23:29:32Z video audio_device_rate code=48000
+2026-12-03T23:29:32Z video audio_playback_restart
+2026-12-03T23:29:32Z video audio_tracks code=1
+2026-12-03T23:29:32Z video audio_tracks_selected code=1
+2026-12-03T23:29:32Z video audio_muted code=0
+2026-12-03T23:29:32Z video audio_decoded_rate code=48000
+2026-12-03T23:29:32Z video audio_device_rate code=48000
+2026-12-03T23:29:32Z video playback_started
+2026-12-03T23:29:32Z video audio_output_sdl
+2026-12-03T23:29:32Z video audio_output_rate code=48000
+2026-12-03T23:29:32Z video audio_source_rate code=48000
+2026-12-03T23:29:32Z video_perf renderer_deko3d
+2026-12-03T23:29:32Z video_perf direct_play
+2026-12-03T23:29:32Z video_perf render_width code=1280
+2026-12-03T23:29:32Z video_perf render_height code=720
+2026-12-03T23:29:32Z video_perf source_width code=704
+2026-12-03T23:29:32Z video_perf source_height code=396
+2026-12-03T23:29:32Z video_perf codec_h264
+2026-12-03T23:29:32Z video_perf hwdec_nvtegra
+2026-12-03T23:29:32Z video nvtegra_shared_input
+2026-12-03T23:29:32Z video_perf first_frame_ms code=1360
+2026-12-03T23:29:33Z video external_subtitle_loaded
+2026-12-03T23:29:33Z video audio_playback_restart
+2026-12-03T23:29:33Z video audio_tracks code=1
+2026-12-03T23:29:33Z video audio_tracks_selected code=1
+2026-12-03T23:29:33Z video audio_muted code=0
+2026-12-03T23:29:33Z video audio_decoded_rate code=48000
+2026-12-03T23:29:33Z video audio_device_rate code=48000
+2026-12-03T23:29:33Z video playback_started
+2026-12-03T23:29:33Z video audio_output_sdl
+2026-12-03T23:29:33Z video audio_output_rate code=48000
+2026-12-03T23:29:33Z video audio_source_rate code=48000
+2026-12-03T23:29:34Z video audio_playback_restart
+2026-12-03T23:29:34Z video audio_tracks code=1
+2026-12-03T23:29:34Z video audio_tracks_selected code=1
+2026-12-03T23:29:34Z video audio_muted code=0
+2026-12-03T23:29:34Z video audio_decoded_rate code=48000
+2026-12-03T23:29:34Z video audio_device_rate code=48000
+2026-12-03T23:29:34Z video playback_started
+2026-12-03T23:29:34Z video audio_output_sdl
+2026-12-03T23:29:34Z video audio_output_rate code=48000
+2026-12-03T23:29:34Z video audio_source_rate code=48000
+2026-12-03T23:29:34Z video external_subtitle_loaded
+2026-12-03T23:29:35Z video demuxer_direct_container
+2026-12-03T23:29:35Z video_perf window_ms code=2633
+2026-12-03T23:29:35Z video_perf frames code=31
+2026-12-03T23:29:35Z video_perf deko_render_avg_us code=909
+2026-12-03T23:29:35Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:29:35Z video_perf deko_import_avg_us code=456
+2026-12-03T23:29:35Z video_perf deko_submit_avg_us code=160
+2026-12-03T23:29:35Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:35Z video_perf deko_mapping_hits code=19
+2026-12-03T23:29:35Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:35Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:35Z video_perf stream_fps_milli code=24000
+2026-12-03T23:29:35Z video_perf cache_ms code=1003
+2026-12-03T23:29:35Z video_perf av_sync_ms code=313
+2026-12-03T23:29:35Z video_perf buffering code=0
+2026-12-03T23:29:35Z video_perf paused code=0
+2026-12-03T23:29:35Z video_perf main_cpu_percent code=3
+2026-12-03T23:29:35Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:35Z video loading
+2026-12-03T23:29:36Z video audio_reconfigured
+2026-12-03T23:29:36Z video audio_tracks code=1
+2026-12-03T23:29:36Z video audio_tracks_selected code=1
+2026-12-03T23:29:36Z video audio_muted code=0
+2026-12-03T23:29:36Z video audio_device_rate code=48000
+2026-12-03T23:29:36Z video audio_reconfigured
+2026-12-03T23:29:36Z video audio_tracks code=1
+2026-12-03T23:29:36Z video audio_tracks_selected code=1
+2026-12-03T23:29:36Z video audio_muted code=0
+2026-12-03T23:29:36Z video audio_decoded_rate code=48000
+2026-12-03T23:29:36Z video audio_device_rate code=48000
+2026-12-03T23:29:36Z video audio_direct_play
+2026-12-03T23:29:36Z video audio_file_loaded
+2026-12-03T23:29:36Z video audio_tracks code=1
+2026-12-03T23:29:36Z video audio_tracks_selected code=1
+2026-12-03T23:29:36Z video audio_muted code=0
+2026-12-03T23:29:36Z video audio_decoded_rate code=48000
+2026-12-03T23:29:36Z video audio_device_rate code=48000
+2026-12-03T23:29:36Z video audio_playback_restart
+2026-12-03T23:29:36Z video audio_tracks code=1
+2026-12-03T23:29:36Z video audio_tracks_selected code=1
+2026-12-03T23:29:36Z video audio_muted code=0
+2026-12-03T23:29:36Z video audio_decoded_rate code=48000
+2026-12-03T23:29:36Z video audio_device_rate code=48000
+2026-12-03T23:29:36Z video playback_started
+2026-12-03T23:29:36Z video audio_output_sdl
+2026-12-03T23:29:36Z video audio_output_rate code=48000
+2026-12-03T23:29:36Z video audio_source_rate code=48000
+2026-12-03T23:29:36Z video_perf renderer_deko3d
+2026-12-03T23:29:36Z video_perf direct_play
+2026-12-03T23:29:36Z video_perf render_width code=1280
+2026-12-03T23:29:36Z video_perf render_height code=720
+2026-12-03T23:29:36Z video_perf source_width code=704
+2026-12-03T23:29:36Z video_perf source_height code=396
+2026-12-03T23:29:36Z video_perf codec_h264
+2026-12-03T23:29:36Z video_perf hwdec_nvtegra
+2026-12-03T23:29:36Z video_perf first_frame_ms code=1422
+2026-12-03T23:29:37Z video external_subtitle_loaded
+2026-12-03T23:29:37Z video audio_playback_restart
+2026-12-03T23:29:37Z video audio_tracks code=1
+2026-12-03T23:29:37Z video audio_tracks_selected code=1
+2026-12-03T23:29:37Z video audio_muted code=0
+2026-12-03T23:29:37Z video audio_decoded_rate code=48000
+2026-12-03T23:29:37Z video audio_device_rate code=48000
+2026-12-03T23:29:37Z video playback_started
+2026-12-03T23:29:37Z video audio_output_sdl
+2026-12-03T23:29:37Z video audio_output_rate code=48000
+2026-12-03T23:29:37Z video audio_source_rate code=48000
+2026-12-03T23:29:38Z video audio_playback_restart
+2026-12-03T23:29:38Z video audio_tracks code=1
+2026-12-03T23:29:38Z video audio_tracks_selected code=1
+2026-12-03T23:29:38Z video audio_muted code=0
+2026-12-03T23:29:38Z video audio_decoded_rate code=48000
+2026-12-03T23:29:38Z video audio_device_rate code=48000
+2026-12-03T23:29:38Z video playback_started
+2026-12-03T23:29:38Z video audio_output_sdl
+2026-12-03T23:29:38Z video audio_output_rate code=48000
+2026-12-03T23:29:38Z video audio_source_rate code=48000
+2026-12-03T23:29:38Z video external_subtitle_loaded
+2026-12-03T23:29:39Z video demuxer_direct_container
+2026-12-03T23:29:39Z video_perf window_ms code=2416
+2026-12-03T23:29:39Z video_perf frames code=26
+2026-12-03T23:29:39Z video_perf deko_render_avg_us code=944
+2026-12-03T23:29:39Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:29:39Z video_perf deko_import_avg_us code=420
+2026-12-03T23:29:39Z video_perf deko_submit_avg_us code=161
+2026-12-03T23:29:39Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:39Z video_perf deko_mapping_hits code=16
+2026-12-03T23:29:39Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:39Z video_perf renderer_drops_total code=1
+2026-12-03T23:29:39Z video_perf stream_fps_milli code=24000
+2026-12-03T23:29:39Z video_perf cache_ms code=1003
+2026-12-03T23:29:39Z video_perf av_sync_ms code=318
+2026-12-03T23:29:39Z video_perf buffering code=0
+2026-12-03T23:29:39Z video_perf paused code=0
+2026-12-03T23:29:39Z video_perf main_cpu_percent code=3
+2026-12-03T23:29:39Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:39Z video loading
+2026-12-03T23:29:40Z video audio_reconfigured
+2026-12-03T23:29:40Z video audio_tracks code=1
+2026-12-03T23:29:40Z video audio_tracks_selected code=1
+2026-12-03T23:29:40Z video audio_muted code=0
+2026-12-03T23:29:40Z video audio_device_rate code=48000
+2026-12-03T23:29:40Z video audio_reconfigured
+2026-12-03T23:29:40Z video audio_tracks code=1
+2026-12-03T23:29:40Z video audio_tracks_selected code=1
+2026-12-03T23:29:40Z video audio_muted code=0
+2026-12-03T23:29:40Z video audio_device_rate code=48000
+2026-12-03T23:29:40Z video audio_direct_play
+2026-12-03T23:29:40Z video audio_file_loaded
+2026-12-03T23:29:40Z video audio_tracks code=1
+2026-12-03T23:29:40Z video audio_tracks_selected code=1
+2026-12-03T23:29:40Z video audio_muted code=0
+2026-12-03T23:29:40Z video audio_decoded_rate code=48000
+2026-12-03T23:29:40Z video audio_device_rate code=48000
+2026-12-03T23:29:40Z video audio_playback_restart
+2026-12-03T23:29:40Z video audio_tracks code=1
+2026-12-03T23:29:40Z video audio_tracks_selected code=1
+2026-12-03T23:29:40Z video audio_muted code=0
+2026-12-03T23:29:40Z video audio_decoded_rate code=48000
+2026-12-03T23:29:40Z video audio_device_rate code=48000
+2026-12-03T23:29:40Z video playback_started
+2026-12-03T23:29:40Z video audio_output_sdl
+2026-12-03T23:29:40Z video audio_output_rate code=48000
+2026-12-03T23:29:40Z video audio_source_rate code=48000
+2026-12-03T23:29:40Z video_perf renderer_deko3d
+2026-12-03T23:29:40Z video_perf direct_play
+2026-12-03T23:29:40Z video_perf render_width code=1280
+2026-12-03T23:29:40Z video_perf render_height code=720
+2026-12-03T23:29:40Z video_perf source_width code=704
+2026-12-03T23:29:40Z video_perf source_height code=396
+2026-12-03T23:29:40Z video_perf codec_h264
+2026-12-03T23:29:40Z video_perf hwdec_nvtegra
+2026-12-03T23:29:40Z video_perf first_frame_ms code=1273
+2026-12-03T23:29:40Z video external_subtitle_loaded
+2026-12-03T23:29:41Z video audio_playback_restart
+2026-12-03T23:29:41Z video audio_tracks code=1
+2026-12-03T23:29:41Z video audio_tracks_selected code=1
+2026-12-03T23:29:41Z video audio_muted code=0
+2026-12-03T23:29:41Z video audio_decoded_rate code=48000
+2026-12-03T23:29:41Z video audio_device_rate code=48000
+2026-12-03T23:29:41Z video playback_started
+2026-12-03T23:29:41Z video audio_output_sdl
+2026-12-03T23:29:41Z video audio_output_rate code=48000
+2026-12-03T23:29:41Z video audio_source_rate code=48000
+2026-12-03T23:29:41Z video audio_playback_restart
+2026-12-03T23:29:41Z video audio_tracks code=1
+2026-12-03T23:29:41Z video audio_tracks_selected code=1
+2026-12-03T23:29:41Z video audio_muted code=0
+2026-12-03T23:29:41Z video audio_decoded_rate code=48000
+2026-12-03T23:29:41Z video audio_device_rate code=48000
+2026-12-03T23:29:41Z video playback_started
+2026-12-03T23:29:41Z video audio_output_sdl
+2026-12-03T23:29:41Z video audio_output_rate code=48000
+2026-12-03T23:29:41Z video audio_source_rate code=48000
+2026-12-03T23:29:42Z video external_subtitle_loaded
+2026-12-03T23:29:42Z video demuxer_direct_container
+2026-12-03T23:29:42Z video_perf window_ms code=2326
+2026-12-03T23:29:42Z video_perf frames code=26
+2026-12-03T23:29:42Z video_perf deko_render_avg_us code=951
+2026-12-03T23:29:42Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:42Z video_perf deko_import_avg_us code=391
+2026-12-03T23:29:42Z video_perf deko_submit_avg_us code=168
+2026-12-03T23:29:42Z video_perf deko_mapping_creates code=11
+2026-12-03T23:29:42Z video_perf deko_mapping_hits code=19
+2026-12-03T23:29:42Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:42Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:42Z video_perf stream_fps_milli code=24000
+2026-12-03T23:29:42Z video_perf cache_ms code=1003
+2026-12-03T23:29:42Z video_perf av_sync_ms code=313
+2026-12-03T23:29:42Z video_perf buffering code=0
+2026-12-03T23:29:42Z video_perf paused code=0
+2026-12-03T23:29:42Z video_perf main_cpu_percent code=4
+2026-12-03T23:29:42Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:42Z video loading
+2026-12-03T23:29:43Z video audio_reconfigured
+2026-12-03T23:29:43Z video audio_tracks code=1
+2026-12-03T23:29:43Z video audio_tracks_selected code=1
+2026-12-03T23:29:43Z video audio_muted code=0
+2026-12-03T23:29:43Z video audio_device_rate code=48000
+2026-12-03T23:29:43Z video audio_reconfigured
+2026-12-03T23:29:43Z video audio_tracks code=1
+2026-12-03T23:29:43Z video audio_tracks_selected code=1
+2026-12-03T23:29:43Z video audio_muted code=0
+2026-12-03T23:29:43Z video audio_device_rate code=48000
+2026-12-03T23:29:43Z video audio_direct_play
+2026-12-03T23:29:43Z video audio_file_loaded
+2026-12-03T23:29:43Z video audio_tracks code=1
+2026-12-03T23:29:43Z video audio_tracks_selected code=1
+2026-12-03T23:29:43Z video audio_muted code=0
+2026-12-03T23:29:43Z video audio_decoded_rate code=48000
+2026-12-03T23:29:43Z video audio_device_rate code=48000
+2026-12-03T23:29:44Z video audio_playback_restart
+2026-12-03T23:29:44Z video audio_tracks code=1
+2026-12-03T23:29:44Z video audio_tracks_selected code=1
+2026-12-03T23:29:44Z video audio_muted code=0
+2026-12-03T23:29:44Z video audio_decoded_rate code=48000
+2026-12-03T23:29:44Z video audio_device_rate code=48000
+2026-12-03T23:29:44Z video playback_started
+2026-12-03T23:29:44Z video audio_output_sdl
+2026-12-03T23:29:44Z video audio_output_rate code=48000
+2026-12-03T23:29:44Z video audio_source_rate code=48000
+2026-12-03T23:29:44Z video_perf renderer_deko3d
+2026-12-03T23:29:44Z video_perf direct_play
+2026-12-03T23:29:44Z video_perf render_width code=1280
+2026-12-03T23:29:44Z video_perf render_height code=720
+2026-12-03T23:29:44Z video_perf source_width code=704
+2026-12-03T23:29:44Z video_perf source_height code=396
+2026-12-03T23:29:44Z video_perf codec_h264
+2026-12-03T23:29:44Z video_perf hwdec_nvtegra
+2026-12-03T23:29:44Z video_perf first_frame_ms code=1273
+2026-12-03T23:29:44Z video external_subtitle_loaded
+2026-12-03T23:29:44Z video_perf window_ms code=345
+2026-12-03T23:29:44Z video_perf frames code=8
+2026-12-03T23:29:44Z video_perf deko_render_avg_us code=1548
+2026-12-03T23:29:44Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:29:44Z video_perf deko_import_avg_us code=1174
+2026-12-03T23:29:44Z video_perf deko_submit_avg_us code=161
+2026-12-03T23:29:44Z video_perf deko_mapping_creates code=8
+2026-12-03T23:29:44Z video_perf deko_mapping_hits code=3
+2026-12-03T23:29:44Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:44Z video_perf renderer_drops_total code=0
+2026-12-03T23:29:44Z video_perf stream_fps_milli code=24000
+2026-12-03T23:29:44Z video_perf cache_ms code=1003
+2026-12-03T23:29:44Z video_perf av_sync_ms code=0
+2026-12-03T23:29:44Z video_perf buffering code=0
+2026-12-03T23:29:44Z video_perf paused code=0
+2026-12-03T23:29:44Z video_perf main_cpu_percent code=4
+2026-12-03T23:29:44Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:45Z video stopped
+2026-12-03T23:29:46Z video demuxer_direct_container
+2026-12-03T23:29:46Z video loading
+2026-12-03T23:29:47Z video audio_reconfigured
+2026-12-03T23:29:47Z video audio_tracks code=1
+2026-12-03T23:29:47Z video audio_tracks_selected code=1
+2026-12-03T23:29:47Z video audio_muted code=0
+2026-12-03T23:29:47Z video audio_reconfigured
+2026-12-03T23:29:47Z video audio_tracks code=1
+2026-12-03T23:29:47Z video audio_tracks_selected code=1
+2026-12-03T23:29:47Z video audio_muted code=0
+2026-12-03T23:29:47Z video audio_decoded_rate code=44100
+2026-12-03T23:29:47Z video audio_device_rate code=48000
+2026-12-03T23:29:47Z video audio_direct_play
+2026-12-03T23:29:47Z video audio_file_loaded
+2026-12-03T23:29:47Z video audio_tracks code=1
+2026-12-03T23:29:47Z video audio_tracks_selected code=1
+2026-12-03T23:29:47Z video audio_muted code=0
+2026-12-03T23:29:47Z video audio_decoded_rate code=44100
+2026-12-03T23:29:47Z video audio_device_rate code=48000
+2026-12-03T23:29:47Z video audio_reconfigured
+2026-12-03T23:29:47Z video audio_tracks code=1
+2026-12-03T23:29:47Z video audio_tracks_selected code=1
+2026-12-03T23:29:47Z video audio_muted code=0
+2026-12-03T23:29:47Z video audio_decoded_rate code=44100
+2026-12-03T23:29:47Z video audio_device_rate code=48000
+2026-12-03T23:29:47Z video audio_playback_restart
+2026-12-03T23:29:47Z video audio_tracks code=1
+2026-12-03T23:29:47Z video audio_tracks_selected code=1
+2026-12-03T23:29:47Z video audio_muted code=0
+2026-12-03T23:29:47Z video audio_decoded_rate code=44100
+2026-12-03T23:29:47Z video audio_device_rate code=48000
+2026-12-03T23:29:47Z video playback_started
+2026-12-03T23:29:47Z video audio_output_sdl
+2026-12-03T23:29:47Z video audio_output_rate code=48000
+2026-12-03T23:29:47Z video audio_source_rate code=44100
+2026-12-03T23:29:47Z video_perf renderer_deko3d
+2026-12-03T23:29:47Z video_perf direct_play
+2026-12-03T23:29:47Z video_perf render_width code=1280
+2026-12-03T23:29:47Z video_perf render_height code=720
+2026-12-03T23:29:47Z video_perf source_width code=640
+2026-12-03T23:29:47Z video_perf source_height code=360
+2026-12-03T23:29:47Z video_perf codec_h264
+2026-12-03T23:29:47Z video_perf hwdec_nvtegra
+2026-12-03T23:29:47Z video nvtegra_shared_input
+2026-12-03T23:29:47Z video_perf first_frame_ms code=1489
+2026-12-03T23:29:48Z video external_subtitle_loaded
+2026-12-03T23:29:48Z video audio_playback_restart
+2026-12-03T23:29:48Z video audio_tracks code=1
+2026-12-03T23:29:48Z video audio_tracks_selected code=1
+2026-12-03T23:29:48Z video audio_muted code=0
+2026-12-03T23:29:48Z video audio_decoded_rate code=44100
+2026-12-03T23:29:48Z video audio_device_rate code=48000
+2026-12-03T23:29:48Z video playback_started
+2026-12-03T23:29:48Z video audio_output_sdl
+2026-12-03T23:29:48Z video audio_output_rate code=48000
+2026-12-03T23:29:48Z video audio_source_rate code=44100
+2026-12-03T23:29:49Z video audio_playback_restart
+2026-12-03T23:29:49Z video audio_tracks code=1
+2026-12-03T23:29:49Z video audio_tracks_selected code=1
+2026-12-03T23:29:49Z video audio_muted code=0
+2026-12-03T23:29:49Z video audio_decoded_rate code=44100
+2026-12-03T23:29:49Z video audio_device_rate code=48000
+2026-12-03T23:29:49Z video playback_started
+2026-12-03T23:29:49Z video audio_output_sdl
+2026-12-03T23:29:49Z video audio_output_rate code=48000
+2026-12-03T23:29:49Z video audio_source_rate code=44100
+2026-12-03T23:29:49Z video external_subtitle_loaded
+2026-12-03T23:29:50Z video demuxer_direct_container
+2026-12-03T23:29:50Z video_perf window_ms code=2152
+2026-12-03T23:29:50Z video_perf frames code=33
+2026-12-03T23:29:50Z video_perf deko_render_avg_us code=1496
+2026-12-03T23:29:50Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:29:50Z video_perf deko_import_avg_us code=425
+2026-12-03T23:29:50Z video_perf deko_submit_avg_us code=172
+2026-12-03T23:29:50Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:50Z video_perf deko_mapping_hits code=21
+2026-12-03T23:29:50Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:50Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:50Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:50Z video_perf cache_ms code=1022
+2026-12-03T23:29:50Z video_perf av_sync_ms code=318
+2026-12-03T23:29:50Z video_perf buffering code=0
+2026-12-03T23:29:50Z video_perf paused code=0
+2026-12-03T23:29:50Z video_perf main_cpu_percent code=5
+2026-12-03T23:29:50Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:50Z video loading
+2026-12-03T23:29:51Z video audio_reconfigured
+2026-12-03T23:29:51Z video audio_tracks code=1
+2026-12-03T23:29:51Z video audio_tracks_selected code=1
+2026-12-03T23:29:51Z video audio_muted code=0
+2026-12-03T23:29:51Z video audio_decoded_rate code=44100
+2026-12-03T23:29:51Z video audio_device_rate code=48000
+2026-12-03T23:29:51Z video audio_reconfigured
+2026-12-03T23:29:51Z video audio_tracks code=1
+2026-12-03T23:29:51Z video audio_tracks_selected code=1
+2026-12-03T23:29:51Z video audio_muted code=0
+2026-12-03T23:29:51Z video audio_decoded_rate code=44100
+2026-12-03T23:29:51Z video audio_device_rate code=48000
+2026-12-03T23:29:51Z video audio_direct_play
+2026-12-03T23:29:51Z video audio_file_loaded
+2026-12-03T23:29:51Z video audio_tracks code=1
+2026-12-03T23:29:51Z video audio_tracks_selected code=1
+2026-12-03T23:29:51Z video audio_muted code=0
+2026-12-03T23:29:51Z video audio_decoded_rate code=44100
+2026-12-03T23:29:51Z video audio_device_rate code=48000
+2026-12-03T23:29:51Z video audio_playback_restart
+2026-12-03T23:29:51Z video audio_tracks code=1
+2026-12-03T23:29:51Z video audio_tracks_selected code=1
+2026-12-03T23:29:51Z video audio_muted code=0
+2026-12-03T23:29:51Z video audio_decoded_rate code=44100
+2026-12-03T23:29:51Z video audio_device_rate code=48000
+2026-12-03T23:29:51Z video playback_started
+2026-12-03T23:29:51Z video audio_output_sdl
+2026-12-03T23:29:51Z video audio_output_rate code=48000
+2026-12-03T23:29:51Z video audio_source_rate code=44100
+2026-12-03T23:29:51Z video_perf renderer_deko3d
+2026-12-03T23:29:51Z video_perf direct_play
+2026-12-03T23:29:51Z video_perf render_width code=1280
+2026-12-03T23:29:51Z video_perf render_height code=720
+2026-12-03T23:29:51Z video_perf source_width code=640
+2026-12-03T23:29:51Z video_perf source_height code=360
+2026-12-03T23:29:51Z video_perf codec_h264
+2026-12-03T23:29:51Z video_perf hwdec_nvtegra
+2026-12-03T23:29:51Z video_perf first_frame_ms code=1367
+2026-12-03T23:29:51Z video external_subtitle_loaded
+2026-12-03T23:29:52Z video audio_playback_restart
+2026-12-03T23:29:52Z video audio_tracks code=1
+2026-12-03T23:29:52Z video audio_tracks_selected code=1
+2026-12-03T23:29:52Z video audio_muted code=0
+2026-12-03T23:29:52Z video audio_decoded_rate code=44100
+2026-12-03T23:29:52Z video audio_device_rate code=48000
+2026-12-03T23:29:52Z video playback_started
+2026-12-03T23:29:52Z video audio_output_sdl
+2026-12-03T23:29:52Z video audio_output_rate code=48000
+2026-12-03T23:29:52Z video audio_source_rate code=44100
+2026-12-03T23:29:52Z video audio_playback_restart
+2026-12-03T23:29:52Z video audio_tracks code=1
+2026-12-03T23:29:52Z video audio_tracks_selected code=1
+2026-12-03T23:29:52Z video audio_muted code=0
+2026-12-03T23:29:52Z video audio_decoded_rate code=44100
+2026-12-03T23:29:52Z video audio_device_rate code=48000
+2026-12-03T23:29:52Z video playback_started
+2026-12-03T23:29:52Z video audio_output_sdl
+2026-12-03T23:29:52Z video audio_output_rate code=48000
+2026-12-03T23:29:52Z video audio_source_rate code=44100
+2026-12-03T23:29:53Z video external_subtitle_loaded
+2026-12-03T23:29:53Z video demuxer_direct_container
+2026-12-03T23:29:53Z video_perf window_ms code=2110
+2026-12-03T23:29:53Z video_perf frames code=27
+2026-12-03T23:29:53Z video_perf deko_render_avg_us code=1655
+2026-12-03T23:29:53Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:53Z video_perf deko_import_avg_us code=351
+2026-12-03T23:29:53Z video_perf deko_submit_avg_us code=188
+2026-12-03T23:29:53Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:53Z video_perf deko_mapping_hits code=19
+2026-12-03T23:29:53Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:53Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:53Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:53Z video_perf cache_ms code=1022
+2026-12-03T23:29:53Z video_perf av_sync_ms code=318
+2026-12-03T23:29:53Z video_perf buffering code=0
+2026-12-03T23:29:53Z video_perf paused code=0
+2026-12-03T23:29:53Z video_perf main_cpu_percent code=5
+2026-12-03T23:29:53Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:53Z video loading
+2026-12-03T23:29:54Z video audio_reconfigured
+2026-12-03T23:29:54Z video audio_tracks code=1
+2026-12-03T23:29:54Z video audio_tracks_selected code=1
+2026-12-03T23:29:54Z video audio_muted code=0
+2026-12-03T23:29:54Z video audio_device_rate code=48000
+2026-12-03T23:29:54Z video audio_reconfigured
+2026-12-03T23:29:54Z video audio_tracks code=1
+2026-12-03T23:29:54Z video audio_tracks_selected code=1
+2026-12-03T23:29:54Z video audio_muted code=0
+2026-12-03T23:29:54Z video audio_decoded_rate code=44100
+2026-12-03T23:29:54Z video audio_device_rate code=48000
+2026-12-03T23:29:54Z video audio_direct_play
+2026-12-03T23:29:54Z video audio_file_loaded
+2026-12-03T23:29:54Z video audio_tracks code=1
+2026-12-03T23:29:54Z video audio_tracks_selected code=1
+2026-12-03T23:29:54Z video audio_muted code=0
+2026-12-03T23:29:54Z video audio_decoded_rate code=44100
+2026-12-03T23:29:54Z video audio_device_rate code=48000
+2026-12-03T23:29:54Z video audio_playback_restart
+2026-12-03T23:29:54Z video audio_tracks code=1
+2026-12-03T23:29:55Z video audio_tracks_selected code=1
+2026-12-03T23:29:55Z video audio_muted code=0
+2026-12-03T23:29:55Z video audio_decoded_rate code=44100
+2026-12-03T23:29:55Z video audio_device_rate code=48000
+2026-12-03T23:29:55Z video playback_started
+2026-12-03T23:29:55Z video audio_output_sdl
+2026-12-03T23:29:55Z video audio_output_rate code=48000
+2026-12-03T23:29:55Z video audio_source_rate code=44100
+2026-12-03T23:29:55Z video_perf renderer_deko3d
+2026-12-03T23:29:55Z video_perf direct_play
+2026-12-03T23:29:55Z video_perf render_width code=1280
+2026-12-03T23:29:55Z video_perf render_height code=720
+2026-12-03T23:29:55Z video_perf source_width code=640
+2026-12-03T23:29:55Z video_perf source_height code=360
+2026-12-03T23:29:55Z video_perf codec_h264
+2026-12-03T23:29:55Z video_perf hwdec_nvtegra
+2026-12-03T23:29:55Z video_perf first_frame_ms code=1393
+2026-12-03T23:29:55Z video external_subtitle_loaded
+2026-12-03T23:29:55Z video audio_playback_restart
+2026-12-03T23:29:55Z video audio_tracks code=1
+2026-12-03T23:29:55Z video audio_tracks_selected code=1
+2026-12-03T23:29:55Z video audio_muted code=0
+2026-12-03T23:29:55Z video audio_decoded_rate code=44100
+2026-12-03T23:29:55Z video audio_device_rate code=48000
+2026-12-03T23:29:55Z video playback_started
+2026-12-03T23:29:55Z video audio_output_sdl
+2026-12-03T23:29:55Z video audio_output_rate code=48000
+2026-12-03T23:29:55Z video audio_source_rate code=44100
+2026-12-03T23:29:56Z video audio_playback_restart
+2026-12-03T23:29:56Z video audio_tracks code=1
+2026-12-03T23:29:56Z video audio_tracks_selected code=1
+2026-12-03T23:29:56Z video audio_muted code=0
+2026-12-03T23:29:56Z video audio_decoded_rate code=44100
+2026-12-03T23:29:56Z video audio_device_rate code=48000
+2026-12-03T23:29:56Z video playback_started
+2026-12-03T23:29:56Z video audio_output_sdl
+2026-12-03T23:29:56Z video audio_output_rate code=48000
+2026-12-03T23:29:56Z video audio_source_rate code=44100
+2026-12-03T23:29:56Z video external_subtitle_loaded
+2026-12-03T23:29:57Z video demuxer_direct_container
+2026-12-03T23:29:57Z video_perf window_ms code=2057
+2026-12-03T23:29:57Z video_perf frames code=26
+2026-12-03T23:29:57Z video_perf deko_render_avg_us code=3016
+2026-12-03T23:29:57Z video_perf deko_reuse_wait_avg_us code=3
+2026-12-03T23:29:57Z video_perf deko_import_avg_us code=459
+2026-12-03T23:29:57Z video_perf deko_submit_avg_us code=188
+2026-12-03T23:29:57Z video_perf deko_mapping_creates code=12
+2026-12-03T23:29:57Z video_perf deko_mapping_hits code=18
+2026-12-03T23:29:57Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:57Z video_perf renderer_drops_total code=2
+2026-12-03T23:29:57Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:57Z video_perf cache_ms code=1022
+2026-12-03T23:29:57Z video_perf av_sync_ms code=318
+2026-12-03T23:29:57Z video_perf buffering code=0
+2026-12-03T23:29:57Z video_perf paused code=0
+2026-12-03T23:29:57Z video_perf main_cpu_percent code=5
+2026-12-03T23:29:57Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:57Z video loading
+2026-12-03T23:29:58Z video audio_reconfigured
+2026-12-03T23:29:58Z video audio_tracks code=1
+2026-12-03T23:29:58Z video audio_tracks_selected code=1
+2026-12-03T23:29:58Z video audio_muted code=0
+2026-12-03T23:29:58Z video audio_decoded_rate code=44100
+2026-12-03T23:29:58Z video audio_device_rate code=48000
+2026-12-03T23:29:58Z video audio_reconfigured
+2026-12-03T23:29:58Z video audio_tracks code=1
+2026-12-03T23:29:58Z video audio_tracks_selected code=1
+2026-12-03T23:29:58Z video audio_muted code=0
+2026-12-03T23:29:58Z video audio_decoded_rate code=44100
+2026-12-03T23:29:58Z video audio_device_rate code=48000
+2026-12-03T23:29:58Z video audio_direct_play
+2026-12-03T23:29:58Z video audio_file_loaded
+2026-12-03T23:29:58Z video audio_tracks code=1
+2026-12-03T23:29:58Z video audio_tracks_selected code=1
+2026-12-03T23:29:58Z video audio_muted code=0
+2026-12-03T23:29:58Z video audio_decoded_rate code=44100
+2026-12-03T23:29:58Z video audio_device_rate code=48000
+2026-12-03T23:29:58Z video audio_playback_restart
+2026-12-03T23:29:58Z video audio_tracks code=1
+2026-12-03T23:29:58Z video audio_tracks_selected code=1
+2026-12-03T23:29:58Z video audio_muted code=0
+2026-12-03T23:29:58Z video audio_decoded_rate code=44100
+2026-12-03T23:29:58Z video audio_device_rate code=48000
+2026-12-03T23:29:58Z video playback_started
+2026-12-03T23:29:58Z video audio_output_sdl
+2026-12-03T23:29:58Z video audio_output_rate code=48000
+2026-12-03T23:29:58Z video audio_source_rate code=44100
+2026-12-03T23:29:58Z video_perf renderer_deko3d
+2026-12-03T23:29:58Z video_perf direct_play
+2026-12-03T23:29:58Z video_perf render_width code=1280
+2026-12-03T23:29:58Z video_perf render_height code=720
+2026-12-03T23:29:58Z video_perf source_width code=640
+2026-12-03T23:29:58Z video_perf source_height code=360
+2026-12-03T23:29:58Z video_perf codec_h264
+2026-12-03T23:29:58Z video_perf hwdec_nvtegra
+2026-12-03T23:29:58Z video_perf first_frame_ms code=1238
+2026-12-03T23:29:58Z video external_subtitle_loaded
+2026-12-03T23:29:58Z video_perf window_ms code=418
+2026-12-03T23:29:58Z video_perf frames code=7
+2026-12-03T23:29:58Z video_perf deko_render_avg_us code=1910
+2026-12-03T23:29:58Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:29:58Z video_perf deko_import_avg_us code=1217
+2026-12-03T23:29:58Z video_perf deko_submit_avg_us code=180
+2026-12-03T23:29:58Z video_perf deko_mapping_creates code=8
+2026-12-03T23:29:58Z video_perf deko_mapping_hits code=3
+2026-12-03T23:29:58Z video_perf decoder_drops_total code=0
+2026-12-03T23:29:58Z video_perf renderer_drops_total code=0
+2026-12-03T23:29:58Z video_perf stream_fps_milli code=23976
+2026-12-03T23:29:58Z video_perf cache_ms code=1001
+2026-12-03T23:29:58Z video_perf av_sync_ms code=0
+2026-12-03T23:29:58Z video_perf buffering code=0
+2026-12-03T23:29:58Z video_perf paused code=0
+2026-12-03T23:29:58Z video_perf main_cpu_percent code=3
+2026-12-03T23:29:58Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:29:59Z video stopped
+2026-12-03T23:30:00Z video demuxer_direct_container
+2026-12-03T23:30:00Z video loading
+2026-12-03T23:30:02Z video audio_reconfigured
+2026-12-03T23:30:02Z video audio_tracks code=1
+2026-12-03T23:30:02Z video audio_tracks_selected code=1
+2026-12-03T23:30:02Z video audio_muted code=0
+2026-12-03T23:30:02Z video audio_reconfigured
+2026-12-03T23:30:02Z video audio_tracks code=1
+2026-12-03T23:30:02Z video audio_tracks_selected code=1
+2026-12-03T23:30:02Z video audio_muted code=0
+2026-12-03T23:30:02Z video audio_direct_play
+2026-12-03T23:30:02Z video audio_file_loaded
+2026-12-03T23:30:02Z video audio_tracks code=1
+2026-12-03T23:30:02Z video audio_tracks_selected code=1
+2026-12-03T23:30:02Z video audio_muted code=0
+2026-12-03T23:30:02Z video audio_reconfigured
+2026-12-03T23:30:02Z video audio_tracks code=1
+2026-12-03T23:30:02Z video audio_tracks_selected code=1
+2026-12-03T23:30:02Z video audio_muted code=0
+2026-12-03T23:30:02Z video audio_decoded_rate code=48000
+2026-12-03T23:30:02Z video audio_device_rate code=48000
+2026-12-03T23:30:02Z video audio_playback_restart
+2026-12-03T23:30:02Z video audio_tracks code=1
+2026-12-03T23:30:02Z video audio_tracks_selected code=1
+2026-12-03T23:30:02Z video audio_muted code=0
+2026-12-03T23:30:02Z video audio_decoded_rate code=48000
+2026-12-03T23:30:02Z video audio_device_rate code=48000
+2026-12-03T23:30:02Z video playback_started
+2026-12-03T23:30:02Z video audio_output_sdl
+2026-12-03T23:30:02Z video audio_output_rate code=48000
+2026-12-03T23:30:02Z video audio_source_rate code=48000
+2026-12-03T23:30:02Z video_perf renderer_deko3d
+2026-12-03T23:30:02Z video_perf direct_play
+2026-12-03T23:30:02Z video_perf render_width code=1280
+2026-12-03T23:30:02Z video_perf render_height code=720
+2026-12-03T23:30:02Z video_perf source_width code=704
+2026-12-03T23:30:02Z video_perf source_height code=396
+2026-12-03T23:30:02Z video_perf codec_h264
+2026-12-03T23:30:02Z video_perf hwdec_nvtegra
+2026-12-03T23:30:02Z video nvtegra_shared_input
+2026-12-03T23:30:02Z video_perf first_frame_ms code=1548
+2026-12-03T23:30:03Z video external_subtitle_loaded
+2026-12-03T23:30:03Z video audio_playback_restart
+2026-12-03T23:30:03Z video audio_tracks code=1
+2026-12-03T23:30:03Z video audio_tracks_selected code=1
+2026-12-03T23:30:03Z video audio_muted code=0
+2026-12-03T23:30:03Z video audio_decoded_rate code=48000
+2026-12-03T23:30:03Z video audio_device_rate code=48000
+2026-12-03T23:30:03Z video playback_started
+2026-12-03T23:30:03Z video audio_output_sdl
+2026-12-03T23:30:03Z video audio_output_rate code=48000
+2026-12-03T23:30:03Z video audio_source_rate code=48000
+2026-12-03T23:30:04Z video audio_playback_restart
+2026-12-03T23:30:04Z video audio_tracks code=1
+2026-12-03T23:30:04Z video audio_tracks_selected code=1
+2026-12-03T23:30:04Z video audio_muted code=0
+2026-12-03T23:30:04Z video audio_decoded_rate code=48000
+2026-12-03T23:30:04Z video audio_device_rate code=48000
+2026-12-03T23:30:04Z video playback_started
+2026-12-03T23:30:04Z video audio_output_sdl
+2026-12-03T23:30:04Z video audio_output_rate code=48000
+2026-12-03T23:30:04Z video audio_source_rate code=48000
+2026-12-03T23:30:04Z video external_subtitle_loaded
+2026-12-03T23:30:05Z video demuxer_direct_container
+2026-12-03T23:30:05Z video_perf window_ms code=2666
+2026-12-03T23:30:05Z video_perf frames code=32
+2026-12-03T23:30:05Z video_perf deko_render_avg_us code=1089
+2026-12-03T23:30:05Z video_perf deko_reuse_wait_avg_us code=19
+2026-12-03T23:30:05Z video_perf deko_import_avg_us code=442
+2026-12-03T23:30:05Z video_perf deko_submit_avg_us code=182
+2026-12-03T23:30:05Z video_perf deko_mapping_creates code=11
+2026-12-03T23:30:05Z video_perf deko_mapping_hits code=21
+2026-12-03T23:30:05Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:05Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:05Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:05Z video_perf cache_ms code=1003
+2026-12-03T23:30:05Z video_perf av_sync_ms code=313
+2026-12-03T23:30:05Z video_perf buffering code=0
+2026-12-03T23:30:05Z video_perf paused code=0
+2026-12-03T23:30:05Z video_perf main_cpu_percent code=4
+2026-12-03T23:30:05Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:05Z video loading
+2026-12-03T23:30:06Z video audio_reconfigured
+2026-12-03T23:30:06Z video audio_tracks code=1
+2026-12-03T23:30:06Z video audio_tracks_selected code=1
+2026-12-03T23:30:06Z video audio_muted code=0
+2026-12-03T23:30:06Z video audio_device_rate code=48000
+2026-12-03T23:30:06Z video audio_reconfigured
+2026-12-03T23:30:06Z video audio_tracks code=1
+2026-12-03T23:30:06Z video audio_tracks_selected code=1
+2026-12-03T23:30:06Z video audio_muted code=0
+2026-12-03T23:30:06Z video audio_device_rate code=48000
+2026-12-03T23:30:06Z video audio_direct_play
+2026-12-03T23:30:06Z video audio_file_loaded
+2026-12-03T23:30:06Z video audio_tracks code=1
+2026-12-03T23:30:06Z video audio_tracks_selected code=1
+2026-12-03T23:30:06Z video audio_muted code=0
+2026-12-03T23:30:06Z video audio_device_rate code=48000
+2026-12-03T23:30:06Z video audio_playback_restart
+2026-12-03T23:30:06Z video audio_tracks code=1
+2026-12-03T23:30:06Z video audio_tracks_selected code=1
+2026-12-03T23:30:06Z video audio_muted code=0
+2026-12-03T23:30:06Z video audio_decoded_rate code=48000
+2026-12-03T23:30:06Z video audio_device_rate code=48000
+2026-12-03T23:30:06Z video playback_started
+2026-12-03T23:30:06Z video audio_output_sdl
+2026-12-03T23:30:06Z video audio_output_rate code=48000
+2026-12-03T23:30:06Z video audio_source_rate code=48000
+2026-12-03T23:30:06Z video_perf renderer_deko3d
+2026-12-03T23:30:06Z video_perf direct_play
+2026-12-03T23:30:06Z video_perf render_width code=1280
+2026-12-03T23:30:06Z video_perf render_height code=720
+2026-12-03T23:30:06Z video_perf source_width code=704
+2026-12-03T23:30:06Z video_perf source_height code=396
+2026-12-03T23:30:06Z video_perf codec_h264
+2026-12-03T23:30:06Z video_perf hwdec_nvtegra
+2026-12-03T23:30:06Z video_perf first_frame_ms code=1297
+2026-12-03T23:30:06Z video external_subtitle_loaded
+2026-12-03T23:30:07Z video audio_playback_restart
+2026-12-03T23:30:07Z video audio_tracks code=1
+2026-12-03T23:30:07Z video audio_tracks_selected code=1
+2026-12-03T23:30:07Z video audio_muted code=0
+2026-12-03T23:30:07Z video audio_decoded_rate code=48000
+2026-12-03T23:30:07Z video audio_device_rate code=48000
+2026-12-03T23:30:07Z video playback_started
+2026-12-03T23:30:07Z video audio_output_sdl
+2026-12-03T23:30:07Z video audio_output_rate code=48000
+2026-12-03T23:30:07Z video audio_source_rate code=48000
+2026-12-03T23:30:07Z video audio_playback_restart
+2026-12-03T23:30:07Z video audio_tracks code=1
+2026-12-03T23:30:07Z video audio_tracks_selected code=1
+2026-12-03T23:30:08Z video audio_muted code=0
+2026-12-03T23:30:08Z video audio_decoded_rate code=48000
+2026-12-03T23:30:08Z video audio_device_rate code=48000
+2026-12-03T23:30:08Z video playback_started
+2026-12-03T23:30:08Z video audio_output_sdl
+2026-12-03T23:30:08Z video audio_output_rate code=48000
+2026-12-03T23:30:08Z video audio_source_rate code=48000
+2026-12-03T23:30:08Z video external_subtitle_loaded
+2026-12-03T23:30:08Z video demuxer_direct_container
+2026-12-03T23:30:08Z video_perf window_ms code=2368
+2026-12-03T23:30:08Z video_perf frames code=27
+2026-12-03T23:30:08Z video_perf deko_render_avg_us code=859
+2026-12-03T23:30:08Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:30:08Z video_perf deko_import_avg_us code=302
+2026-12-03T23:30:08Z video_perf deko_submit_avg_us code=171
+2026-12-03T23:30:08Z video_perf deko_mapping_creates code=11
+2026-12-03T23:30:08Z video_perf deko_mapping_hits code=20
+2026-12-03T23:30:08Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:08Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:08Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:08Z video_perf cache_ms code=1003
+2026-12-03T23:30:08Z video_perf av_sync_ms code=313
+2026-12-03T23:30:08Z video_perf buffering code=0
+2026-12-03T23:30:08Z video_perf paused code=0
+2026-12-03T23:30:08Z video_perf main_cpu_percent code=4
+2026-12-03T23:30:08Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:08Z video loading
+2026-12-03T23:30:09Z video audio_reconfigured
+2026-12-03T23:30:09Z video audio_tracks code=1
+2026-12-03T23:30:09Z video audio_tracks_selected code=1
+2026-12-03T23:30:09Z video audio_muted code=0
+2026-12-03T23:30:09Z video audio_device_rate code=48000
+2026-12-03T23:30:09Z video audio_reconfigured
+2026-12-03T23:30:09Z video audio_tracks code=1
+2026-12-03T23:30:09Z video audio_tracks_selected code=1
+2026-12-03T23:30:09Z video audio_muted code=0
+2026-12-03T23:30:09Z video audio_device_rate code=48000
+2026-12-03T23:30:09Z video audio_direct_play
+2026-12-03T23:30:09Z video audio_file_loaded
+2026-12-03T23:30:09Z video audio_tracks code=1
+2026-12-03T23:30:09Z video audio_tracks_selected code=1
+2026-12-03T23:30:09Z video audio_muted code=0
+2026-12-03T23:30:09Z video audio_decoded_rate code=48000
+2026-12-03T23:30:09Z video audio_device_rate code=48000
+2026-12-03T23:30:10Z video audio_playback_restart
+2026-12-03T23:30:10Z video audio_tracks code=1
+2026-12-03T23:30:10Z video audio_tracks_selected code=1
+2026-12-03T23:30:10Z video audio_muted code=0
+2026-12-03T23:30:10Z video audio_decoded_rate code=48000
+2026-12-03T23:30:10Z video audio_device_rate code=48000
+2026-12-03T23:30:10Z video playback_started
+2026-12-03T23:30:10Z video audio_output_sdl
+2026-12-03T23:30:10Z video audio_output_rate code=48000
+2026-12-03T23:30:10Z video audio_source_rate code=48000
+2026-12-03T23:30:10Z video_perf renderer_deko3d
+2026-12-03T23:30:10Z video_perf direct_play
+2026-12-03T23:30:10Z video_perf render_width code=1280
+2026-12-03T23:30:10Z video_perf render_height code=720
+2026-12-03T23:30:10Z video_perf source_width code=704
+2026-12-03T23:30:10Z video_perf source_height code=396
+2026-12-03T23:30:10Z video_perf codec_h264
+2026-12-03T23:30:10Z video_perf hwdec_nvtegra
+2026-12-03T23:30:10Z video_perf first_frame_ms code=1233
+2026-12-03T23:30:10Z video external_subtitle_loaded
+2026-12-03T23:30:10Z video audio_playback_restart
+2026-12-03T23:30:10Z video audio_tracks code=1
+2026-12-03T23:30:10Z video audio_tracks_selected code=1
+2026-12-03T23:30:10Z video audio_muted code=0
+2026-12-03T23:30:10Z video audio_decoded_rate code=48000
+2026-12-03T23:30:10Z video audio_device_rate code=48000
+2026-12-03T23:30:10Z video playback_started
+2026-12-03T23:30:10Z video audio_output_sdl
+2026-12-03T23:30:10Z video audio_output_rate code=48000
+2026-12-03T23:30:10Z video audio_source_rate code=48000
+2026-12-03T23:30:11Z video audio_playback_restart
+2026-12-03T23:30:11Z video audio_tracks code=1
+2026-12-03T23:30:11Z video audio_tracks_selected code=1
+2026-12-03T23:30:11Z video audio_muted code=0
+2026-12-03T23:30:11Z video audio_decoded_rate code=48000
+2026-12-03T23:30:11Z video audio_device_rate code=48000
+2026-12-03T23:30:11Z video playback_started
+2026-12-03T23:30:11Z video audio_output_sdl
+2026-12-03T23:30:11Z video audio_output_rate code=48000
+2026-12-03T23:30:11Z video audio_source_rate code=48000
+2026-12-03T23:30:12Z video external_subtitle_loaded
+2026-12-03T23:30:12Z video demuxer_direct_container
+2026-12-03T23:30:12Z video_perf window_ms code=2457
+2026-12-03T23:30:12Z video_perf frames code=27
+2026-12-03T23:30:12Z video_perf deko_render_avg_us code=1042
+2026-12-03T23:30:12Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:30:12Z video_perf deko_import_avg_us code=415
+2026-12-03T23:30:12Z video_perf deko_submit_avg_us code=176
+2026-12-03T23:30:12Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:12Z video_perf deko_mapping_hits code=19
+2026-12-03T23:30:12Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:12Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:12Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:12Z video_perf cache_ms code=1003
+2026-12-03T23:30:12Z video_perf av_sync_ms code=313
+2026-12-03T23:30:12Z video_perf buffering code=0
+2026-12-03T23:30:12Z video_perf paused code=0
+2026-12-03T23:30:12Z video_perf main_cpu_percent code=4
+2026-12-03T23:30:12Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:12Z video loading
+2026-12-03T23:30:13Z video audio_reconfigured
+2026-12-03T23:30:13Z video audio_tracks code=1
+2026-12-03T23:30:13Z video audio_tracks_selected code=1
+2026-12-03T23:30:13Z video audio_muted code=0
+2026-12-03T23:30:13Z video audio_device_rate code=48000
+2026-12-03T23:30:13Z video audio_reconfigured
+2026-12-03T23:30:13Z video audio_tracks code=1
+2026-12-03T23:30:13Z video audio_tracks_selected code=1
+2026-12-03T23:30:13Z video audio_muted code=0
+2026-12-03T23:30:13Z video audio_device_rate code=48000
+2026-12-03T23:30:13Z video audio_direct_play
+2026-12-03T23:30:13Z video audio_file_loaded
+2026-12-03T23:30:13Z video audio_tracks code=1
+2026-12-03T23:30:13Z video audio_tracks_selected code=1
+2026-12-03T23:30:13Z video audio_muted code=0
+2026-12-03T23:30:13Z video audio_device_rate code=48000
+2026-12-03T23:30:13Z video audio_playback_restart
+2026-12-03T23:30:13Z video audio_tracks code=1
+2026-12-03T23:30:13Z video audio_tracks_selected code=1
+2026-12-03T23:30:13Z video audio_muted code=0
+2026-12-03T23:30:13Z video audio_decoded_rate code=48000
+2026-12-03T23:30:13Z video audio_device_rate code=48000
+2026-12-03T23:30:13Z video playback_started
+2026-12-03T23:30:13Z video audio_output_sdl
+2026-12-03T23:30:13Z video audio_output_rate code=48000
+2026-12-03T23:30:13Z video audio_source_rate code=48000
+2026-12-03T23:30:13Z video_perf renderer_deko3d
+2026-12-03T23:30:13Z video_perf direct_play
+2026-12-03T23:30:13Z video_perf render_width code=1280
+2026-12-03T23:30:13Z video_perf render_height code=720
+2026-12-03T23:30:13Z video_perf source_width code=704
+2026-12-03T23:30:13Z video_perf source_height code=396
+2026-12-03T23:30:13Z video_perf codec_h264
+2026-12-03T23:30:13Z video_perf hwdec_nvtegra
+2026-12-03T23:30:13Z video_perf first_frame_ms code=1292
+2026-12-03T23:30:14Z video external_subtitle_loaded
+2026-12-03T23:30:14Z video_perf window_ms code=424
+2026-12-03T23:30:14Z video_perf frames code=7
+2026-12-03T23:30:14Z video_perf deko_render_avg_us code=1449
+2026-12-03T23:30:14Z video_perf deko_reuse_wait_avg_us code=3
+2026-12-03T23:30:14Z video_perf deko_import_avg_us code=905
+2026-12-03T23:30:14Z video_perf deko_submit_avg_us code=179
+2026-12-03T23:30:14Z video_perf deko_mapping_creates code=8
+2026-12-03T23:30:14Z video_perf deko_mapping_hits code=3
+2026-12-03T23:30:14Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:14Z video_perf renderer_drops_total code=0
+2026-12-03T23:30:14Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:14Z video_perf cache_ms code=1003
+2026-12-03T23:30:14Z video_perf av_sync_ms code=0
+2026-12-03T23:30:14Z video_perf buffering code=0
+2026-12-03T23:30:14Z video_perf paused code=0
+2026-12-03T23:30:14Z video_perf main_cpu_percent code=4
+2026-12-03T23:30:14Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:15Z video stopped
+2026-12-03T23:30:16Z video demuxer_direct_container
+2026-12-03T23:30:16Z video loading
+2026-12-03T23:30:17Z video audio_reconfigured
+2026-12-03T23:30:17Z video audio_tracks code=1
+2026-12-03T23:30:17Z video audio_tracks_selected code=1
+2026-12-03T23:30:17Z video audio_muted code=0
+2026-12-03T23:30:17Z video audio_reconfigured
+2026-12-03T23:30:17Z video audio_tracks code=1
+2026-12-03T23:30:17Z video audio_tracks_selected code=1
+2026-12-03T23:30:17Z video audio_muted code=0
+2026-12-03T23:30:17Z video audio_decoded_rate code=44100
+2026-12-03T23:30:17Z video audio_device_rate code=48000
+2026-12-03T23:30:17Z video audio_direct_play
+2026-12-03T23:30:17Z video audio_file_loaded
+2026-12-03T23:30:17Z video audio_tracks code=1
+2026-12-03T23:30:17Z video audio_tracks_selected code=1
+2026-12-03T23:30:17Z video audio_muted code=0
+2026-12-03T23:30:17Z video audio_decoded_rate code=44100
+2026-12-03T23:30:17Z video audio_device_rate code=48000
+2026-12-03T23:30:17Z video audio_reconfigured
+2026-12-03T23:30:17Z video audio_tracks code=1
+2026-12-03T23:30:17Z video audio_tracks_selected code=1
+2026-12-03T23:30:17Z video audio_muted code=0
+2026-12-03T23:30:17Z video audio_decoded_rate code=44100
+2026-12-03T23:30:17Z video audio_device_rate code=48000
+2026-12-03T23:30:17Z video audio_playback_restart
+2026-12-03T23:30:17Z video audio_tracks code=1
+2026-12-03T23:30:17Z video audio_tracks_selected code=1
+2026-12-03T23:30:17Z video audio_muted code=0
+2026-12-03T23:30:17Z video audio_decoded_rate code=44100
+2026-12-03T23:30:17Z video audio_device_rate code=48000
+2026-12-03T23:30:17Z video playback_started
+2026-12-03T23:30:17Z video audio_output_sdl
+2026-12-03T23:30:17Z video audio_output_rate code=48000
+2026-12-03T23:30:17Z video audio_source_rate code=44100
+2026-12-03T23:30:17Z video_perf renderer_deko3d
+2026-12-03T23:30:17Z video_perf direct_play
+2026-12-03T23:30:17Z video_perf render_width code=1280
+2026-12-03T23:30:17Z video_perf render_height code=720
+2026-12-03T23:30:17Z video_perf source_width code=640
+2026-12-03T23:30:17Z video_perf source_height code=360
+2026-12-03T23:30:17Z video_perf codec_h264
+2026-12-03T23:30:17Z video_perf hwdec_nvtegra
+2026-12-03T23:30:17Z video nvtegra_shared_input
+2026-12-03T23:30:17Z video_perf first_frame_ms code=1424
+2026-12-03T23:30:18Z video external_subtitle_loaded
+2026-12-03T23:30:18Z video audio_playback_restart
+2026-12-03T23:30:18Z video audio_tracks code=1
+2026-12-03T23:30:18Z video audio_tracks_selected code=1
+2026-12-03T23:30:18Z video audio_muted code=0
+2026-12-03T23:30:18Z video audio_decoded_rate code=44100
+2026-12-03T23:30:18Z video audio_device_rate code=48000
+2026-12-03T23:30:18Z video playback_started
+2026-12-03T23:30:18Z video audio_output_sdl
+2026-12-03T23:30:18Z video audio_output_rate code=48000
+2026-12-03T23:30:18Z video audio_source_rate code=44100
+2026-12-03T23:30:19Z video audio_playback_restart
+2026-12-03T23:30:19Z video audio_tracks code=1
+2026-12-03T23:30:19Z video audio_tracks_selected code=1
+2026-12-03T23:30:19Z video audio_muted code=0
+2026-12-03T23:30:19Z video audio_decoded_rate code=44100
+2026-12-03T23:30:19Z video audio_device_rate code=48000
+2026-12-03T23:30:19Z video playback_started
+2026-12-03T23:30:19Z video audio_output_sdl
+2026-12-03T23:30:19Z video audio_output_rate code=48000
+2026-12-03T23:30:19Z video audio_source_rate code=44100
+2026-12-03T23:30:19Z video external_subtitle_loaded
+2026-12-03T23:30:19Z video demuxer_direct_container
+2026-12-03T23:30:19Z video_perf window_ms code=2170
+2026-12-03T23:30:19Z video_perf frames code=33
+2026-12-03T23:30:19Z video_perf deko_render_avg_us code=1576
+2026-12-03T23:30:19Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:30:19Z video_perf deko_import_avg_us code=445
+2026-12-03T23:30:19Z video_perf deko_submit_avg_us code=175
+2026-12-03T23:30:19Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:19Z video_perf deko_mapping_hits code=21
+2026-12-03T23:30:19Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:19Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:19Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:19Z video_perf cache_ms code=1022
+2026-12-03T23:30:19Z video_perf av_sync_ms code=318
+2026-12-03T23:30:19Z video_perf buffering code=0
+2026-12-03T23:30:20Z video_perf paused code=0
+2026-12-03T23:30:20Z video_perf main_cpu_percent code=5
+2026-12-03T23:30:20Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:20Z video loading
+2026-12-03T23:30:21Z video audio_reconfigured
+2026-12-03T23:30:21Z video audio_tracks code=1
+2026-12-03T23:30:21Z video audio_tracks_selected code=1
+2026-12-03T23:30:21Z video audio_muted code=0
+2026-12-03T23:30:21Z video audio_device_rate code=48000
+2026-12-03T23:30:21Z video audio_reconfigured
+2026-12-03T23:30:21Z video audio_tracks code=1
+2026-12-03T23:30:21Z video audio_tracks_selected code=1
+2026-12-03T23:30:21Z video audio_muted code=0
+2026-12-03T23:30:21Z video audio_device_rate code=48000
+2026-12-03T23:30:21Z video audio_direct_play
+2026-12-03T23:30:21Z video audio_file_loaded
+2026-12-03T23:30:21Z video audio_tracks code=1
+2026-12-03T23:30:21Z video audio_tracks_selected code=1
+2026-12-03T23:30:21Z video audio_muted code=0
+2026-12-03T23:30:21Z video audio_device_rate code=48000
+2026-12-03T23:30:21Z video audio_playback_restart
+2026-12-03T23:30:21Z video audio_tracks code=1
+2026-12-03T23:30:21Z video audio_tracks_selected code=1
+2026-12-03T23:30:21Z video audio_muted code=0
+2026-12-03T23:30:21Z video audio_decoded_rate code=44100
+2026-12-03T23:30:21Z video audio_device_rate code=48000
+2026-12-03T23:30:21Z video playback_started
+2026-12-03T23:30:21Z video audio_output_sdl
+2026-12-03T23:30:21Z video audio_output_rate code=48000
+2026-12-03T23:30:21Z video audio_source_rate code=44100
+2026-12-03T23:30:21Z video_perf renderer_deko3d
+2026-12-03T23:30:21Z video_perf direct_play
+2026-12-03T23:30:21Z video_perf render_width code=1280
+2026-12-03T23:30:21Z video_perf render_height code=720
+2026-12-03T23:30:21Z video_perf source_width code=640
+2026-12-03T23:30:21Z video_perf source_height code=360
+2026-12-03T23:30:21Z video_perf codec_h264
+2026-12-03T23:30:21Z video_perf hwdec_nvtegra
+2026-12-03T23:30:21Z video_perf first_frame_ms code=1365
+2026-12-03T23:30:21Z video external_subtitle_loaded
+2026-12-03T23:30:22Z video audio_playback_restart
+2026-12-03T23:30:22Z video audio_tracks code=1
+2026-12-03T23:30:22Z video audio_tracks_selected code=1
+2026-12-03T23:30:22Z video audio_muted code=0
+2026-12-03T23:30:22Z video audio_decoded_rate code=44100
+2026-12-03T23:30:22Z video audio_device_rate code=48000
+2026-12-03T23:30:22Z video playback_started
+2026-12-03T23:30:22Z video audio_output_sdl
+2026-12-03T23:30:22Z video audio_output_rate code=48000
+2026-12-03T23:30:22Z video audio_source_rate code=44100
+2026-12-03T23:30:22Z video audio_playback_restart
+2026-12-03T23:30:22Z video audio_tracks code=1
+2026-12-03T23:30:22Z video audio_tracks_selected code=1
+2026-12-03T23:30:22Z video audio_muted code=0
+2026-12-03T23:30:22Z video audio_decoded_rate code=44100
+2026-12-03T23:30:22Z video audio_device_rate code=48000
+2026-12-03T23:30:22Z video playback_started
+2026-12-03T23:30:22Z video audio_output_sdl
+2026-12-03T23:30:22Z video audio_output_rate code=48000
+2026-12-03T23:30:22Z video audio_source_rate code=44100
+2026-12-03T23:30:23Z video external_subtitle_loaded
+2026-12-03T23:30:23Z video demuxer_direct_container
+2026-12-03T23:30:23Z video_perf window_ms code=1999
+2026-12-03T23:30:23Z video_perf frames code=26
+2026-12-03T23:30:23Z video_perf deko_render_avg_us code=1781
+2026-12-03T23:30:23Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:30:23Z video_perf deko_import_avg_us code=423
+2026-12-03T23:30:23Z video_perf deko_submit_avg_us code=187
+2026-12-03T23:30:23Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:23Z video_perf deko_mapping_hits code=18
+2026-12-03T23:30:23Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:23Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:23Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:23Z video_perf cache_ms code=1022
+2026-12-03T23:30:23Z video_perf av_sync_ms code=318
+2026-12-03T23:30:23Z video_perf buffering code=0
+2026-12-03T23:30:23Z video_perf paused code=0
+2026-12-03T23:30:23Z video_perf main_cpu_percent code=6
+2026-12-03T23:30:23Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:23Z video loading
+2026-12-03T23:30:24Z video audio_reconfigured
+2026-12-03T23:30:24Z video audio_tracks code=1
+2026-12-03T23:30:24Z video audio_tracks_selected code=1
+2026-12-03T23:30:24Z video audio_muted code=0
+2026-12-03T23:30:24Z video audio_device_rate code=48000
+2026-12-03T23:30:24Z video audio_reconfigured
+2026-12-03T23:30:24Z video audio_tracks code=1
+2026-12-03T23:30:24Z video audio_tracks_selected code=1
+2026-12-03T23:30:24Z video audio_muted code=0
+2026-12-03T23:30:24Z video audio_device_rate code=48000
+2026-12-03T23:30:24Z video audio_direct_play
+2026-12-03T23:30:24Z video audio_file_loaded
+2026-12-03T23:30:24Z video audio_tracks code=1
+2026-12-03T23:30:24Z video audio_tracks_selected code=1
+2026-12-03T23:30:24Z video audio_muted code=0
+2026-12-03T23:30:24Z video audio_decoded_rate code=44100
+2026-12-03T23:30:24Z video audio_device_rate code=48000
+2026-12-03T23:30:24Z video audio_playback_restart
+2026-12-03T23:30:24Z video audio_tracks code=1
+2026-12-03T23:30:24Z video audio_tracks_selected code=1
+2026-12-03T23:30:24Z video audio_muted code=0
+2026-12-03T23:30:24Z video audio_decoded_rate code=44100
+2026-12-03T23:30:24Z video audio_device_rate code=48000
+2026-12-03T23:30:24Z video playback_started
+2026-12-03T23:30:24Z video audio_output_sdl
+2026-12-03T23:30:24Z video audio_output_rate code=48000
+2026-12-03T23:30:24Z video audio_source_rate code=44100
+2026-12-03T23:30:24Z video_perf renderer_deko3d
+2026-12-03T23:30:24Z video_perf direct_play
+2026-12-03T23:30:24Z video_perf render_width code=1280
+2026-12-03T23:30:24Z video_perf render_height code=720
+2026-12-03T23:30:24Z video_perf source_width code=640
+2026-12-03T23:30:24Z video_perf source_height code=360
+2026-12-03T23:30:24Z video_perf codec_h264
+2026-12-03T23:30:24Z video_perf hwdec_nvtegra
+2026-12-03T23:30:24Z video_perf first_frame_ms code=1319
+2026-12-03T23:30:25Z video external_subtitle_loaded
+2026-12-03T23:30:25Z video audio_playback_restart
+2026-12-03T23:30:25Z video audio_tracks code=1
+2026-12-03T23:30:25Z video audio_tracks_selected code=1
+2026-12-03T23:30:25Z video audio_muted code=0
+2026-12-03T23:30:25Z video audio_decoded_rate code=44100
+2026-12-03T23:30:25Z video audio_device_rate code=48000
+2026-12-03T23:30:25Z video playback_started
+2026-12-03T23:30:25Z video audio_output_sdl
+2026-12-03T23:30:25Z video audio_output_rate code=48000
+2026-12-03T23:30:25Z video audio_source_rate code=44100
+2026-12-03T23:30:26Z video audio_playback_restart
+2026-12-03T23:30:26Z video audio_tracks code=1
+2026-12-03T23:30:26Z video audio_tracks_selected code=1
+2026-12-03T23:30:26Z video audio_muted code=0
+2026-12-03T23:30:26Z video audio_decoded_rate code=44100
+2026-12-03T23:30:26Z video audio_device_rate code=48000
+2026-12-03T23:30:26Z video playback_started
+2026-12-03T23:30:26Z video audio_output_sdl
+2026-12-03T23:30:26Z video audio_output_rate code=48000
+2026-12-03T23:30:26Z video audio_source_rate code=44100
+2026-12-03T23:30:26Z video external_subtitle_loaded
+2026-12-03T23:30:27Z video demuxer_direct_container
+2026-12-03T23:30:27Z video_perf window_ms code=2268
+2026-12-03T23:30:27Z video_perf frames code=25
+2026-12-03T23:30:27Z video_perf deko_render_avg_us code=2085
+2026-12-03T23:30:27Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:30:27Z video_perf deko_import_avg_us code=518
+2026-12-03T23:30:27Z video_perf deko_submit_avg_us code=198
+2026-12-03T23:30:27Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:27Z video_perf deko_mapping_hits code=17
+2026-12-03T23:30:27Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:27Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:27Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:27Z video_perf cache_ms code=1022
+2026-12-03T23:30:27Z video_perf av_sync_ms code=318
+2026-12-03T23:30:27Z video_perf buffering code=0
+2026-12-03T23:30:27Z video_perf paused code=0
+2026-12-03T23:30:27Z video_perf main_cpu_percent code=5
+2026-12-03T23:30:27Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:27Z video loading
+2026-12-03T23:30:28Z video audio_reconfigured
+2026-12-03T23:30:28Z video audio_tracks code=1
+2026-12-03T23:30:28Z video audio_tracks_selected code=1
+2026-12-03T23:30:28Z video audio_muted code=0
+2026-12-03T23:30:28Z video audio_device_rate code=48000
+2026-12-03T23:30:28Z video audio_reconfigured
+2026-12-03T23:30:28Z video audio_tracks code=1
+2026-12-03T23:30:28Z video audio_tracks_selected code=1
+2026-12-03T23:30:28Z video audio_muted code=0
+2026-12-03T23:30:28Z video audio_device_rate code=48000
+2026-12-03T23:30:28Z video audio_direct_play
+2026-12-03T23:30:28Z video audio_file_loaded
+2026-12-03T23:30:28Z video audio_tracks code=1
+2026-12-03T23:30:28Z video audio_tracks_selected code=1
+2026-12-03T23:30:28Z video audio_muted code=0
+2026-12-03T23:30:28Z video audio_decoded_rate code=44100
+2026-12-03T23:30:28Z video audio_device_rate code=48000
+2026-12-03T23:30:28Z video audio_playback_restart
+2026-12-03T23:30:28Z video audio_tracks code=1
+2026-12-03T23:30:28Z video audio_tracks_selected code=1
+2026-12-03T23:30:28Z video audio_muted code=0
+2026-12-03T23:30:28Z video audio_decoded_rate code=44100
+2026-12-03T23:30:28Z video audio_device_rate code=48000
+2026-12-03T23:30:28Z video playback_started
+2026-12-03T23:30:28Z video audio_output_sdl
+2026-12-03T23:30:28Z video audio_output_rate code=48000
+2026-12-03T23:30:28Z video audio_source_rate code=44100
+2026-12-03T23:30:28Z video_perf renderer_deko3d
+2026-12-03T23:30:28Z video_perf direct_play
+2026-12-03T23:30:28Z video_perf render_width code=1280
+2026-12-03T23:30:28Z video_perf render_height code=720
+2026-12-03T23:30:28Z video_perf source_width code=640
+2026-12-03T23:30:28Z video_perf source_height code=360
+2026-12-03T23:30:28Z video_perf codec_h264
+2026-12-03T23:30:28Z video_perf hwdec_nvtegra
+2026-12-03T23:30:28Z video_perf first_frame_ms code=1375
+2026-12-03T23:30:28Z video external_subtitle_loaded
+2026-12-03T23:30:28Z video_perf window_ms code=438
+2026-12-03T23:30:28Z video_perf frames code=7
+2026-12-03T23:30:28Z video_perf deko_render_avg_us code=1917
+2026-12-03T23:30:28Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:30:28Z video_perf deko_import_avg_us code=1380
+2026-12-03T23:30:28Z video_perf deko_submit_avg_us code=179
+2026-12-03T23:30:28Z video_perf deko_mapping_creates code=8
+2026-12-03T23:30:28Z video_perf deko_mapping_hits code=2
+2026-12-03T23:30:28Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:28Z video_perf renderer_drops_total code=0
+2026-12-03T23:30:28Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:28Z video_perf cache_ms code=1001
+2026-12-03T23:30:28Z video_perf av_sync_ms code=34
+2026-12-03T23:30:28Z video_perf buffering code=0
+2026-12-03T23:30:28Z video_perf paused code=0
+2026-12-03T23:30:28Z video_perf main_cpu_percent code=4
+2026-12-03T23:30:28Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:29Z video stopped
+2026-12-03T23:30:30Z video demuxer_direct_container
+2026-12-03T23:30:30Z video loading
+2026-12-03T23:30:31Z video audio_reconfigured
+2026-12-03T23:30:31Z video audio_tracks code=1
+2026-12-03T23:30:31Z video audio_tracks_selected code=1
+2026-12-03T23:30:31Z video audio_muted code=0
+2026-12-03T23:30:31Z video audio_reconfigured
+2026-12-03T23:30:31Z video audio_tracks code=1
+2026-12-03T23:30:31Z video audio_tracks_selected code=1
+2026-12-03T23:30:31Z video audio_muted code=0
+2026-12-03T23:30:31Z video audio_direct_play
+2026-12-03T23:30:31Z video audio_file_loaded
+2026-12-03T23:30:31Z video audio_tracks code=1
+2026-12-03T23:30:31Z video audio_tracks_selected code=1
+2026-12-03T23:30:31Z video audio_muted code=0
+2026-12-03T23:30:31Z video audio_reconfigured
+2026-12-03T23:30:31Z video audio_tracks code=1
+2026-12-03T23:30:31Z video audio_tracks_selected code=1
+2026-12-03T23:30:31Z video audio_muted code=0
+2026-12-03T23:30:32Z video audio_decoded_rate code=48000
+2026-12-03T23:30:32Z video audio_device_rate code=48000
+2026-12-03T23:30:32Z video audio_playback_restart
+2026-12-03T23:30:32Z video audio_tracks code=1
+2026-12-03T23:30:32Z video audio_tracks_selected code=1
+2026-12-03T23:30:32Z video audio_muted code=0
+2026-12-03T23:30:32Z video audio_decoded_rate code=48000
+2026-12-03T23:30:32Z video audio_device_rate code=48000
+2026-12-03T23:30:32Z video playback_started
+2026-12-03T23:30:32Z video audio_output_sdl
+2026-12-03T23:30:32Z video audio_output_rate code=48000
+2026-12-03T23:30:32Z video audio_source_rate code=48000
+2026-12-03T23:30:32Z video_perf renderer_deko3d
+2026-12-03T23:30:32Z video_perf direct_play
+2026-12-03T23:30:32Z video_perf render_width code=1280
+2026-12-03T23:30:32Z video_perf render_height code=720
+2026-12-03T23:30:32Z video_perf source_width code=704
+2026-12-03T23:30:32Z video_perf source_height code=396
+2026-12-03T23:30:32Z video_perf codec_h264
+2026-12-03T23:30:32Z video_perf hwdec_nvtegra
+2026-12-03T23:30:32Z video nvtegra_shared_input
+2026-12-03T23:30:32Z video_perf first_frame_ms code=1445
+2026-12-03T23:30:32Z video external_subtitle_loaded
+2026-12-03T23:30:33Z video audio_playback_restart
+2026-12-03T23:30:33Z video audio_tracks code=1
+2026-12-03T23:30:33Z video audio_tracks_selected code=1
+2026-12-03T23:30:33Z video audio_muted code=0
+2026-12-03T23:30:33Z video audio_decoded_rate code=48000
+2026-12-03T23:30:33Z video audio_device_rate code=48000
+2026-12-03T23:30:33Z video playback_started
+2026-12-03T23:30:33Z video audio_output_sdl
+2026-12-03T23:30:33Z video audio_output_rate code=48000
+2026-12-03T23:30:33Z video audio_source_rate code=48000
+2026-12-03T23:30:34Z video audio_playback_restart
+2026-12-03T23:30:34Z video audio_tracks code=1
+2026-12-03T23:30:34Z video audio_tracks_selected code=1
+2026-12-03T23:30:34Z video audio_muted code=0
+2026-12-03T23:30:34Z video audio_decoded_rate code=48000
+2026-12-03T23:30:34Z video audio_device_rate code=48000
+2026-12-03T23:30:34Z video playback_started
+2026-12-03T23:30:34Z video audio_output_sdl
+2026-12-03T23:30:34Z video audio_output_rate code=48000
+2026-12-03T23:30:34Z video audio_source_rate code=48000
+2026-12-03T23:30:34Z video external_subtitle_loaded
+2026-12-03T23:30:35Z video demuxer_direct_container
+2026-12-03T23:30:35Z video_perf window_ms code=2826
+2026-12-03T23:30:35Z video_perf frames code=34
+2026-12-03T23:30:35Z video_perf deko_render_avg_us code=1129
+2026-12-03T23:30:35Z video_perf deko_reuse_wait_avg_us code=3
+2026-12-03T23:30:35Z video_perf deko_import_avg_us code=466
+2026-12-03T23:30:35Z video_perf deko_submit_avg_us code=193
+2026-12-03T23:30:35Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:35Z video_perf deko_mapping_hits code=22
+2026-12-03T23:30:35Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:35Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:35Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:35Z video_perf cache_ms code=1003
+2026-12-03T23:30:35Z video_perf av_sync_ms code=318
+2026-12-03T23:30:35Z video_perf buffering code=0
+2026-12-03T23:30:35Z video_perf paused code=0
+2026-12-03T23:30:35Z video_perf main_cpu_percent code=5
+2026-12-03T23:30:35Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:35Z video loading
+2026-12-03T23:30:36Z video audio_reconfigured
+2026-12-03T23:30:36Z video audio_tracks code=1
+2026-12-03T23:30:36Z video audio_tracks_selected code=1
+2026-12-03T23:30:36Z video audio_muted code=0
+2026-12-03T23:30:36Z video audio_device_rate code=48000
+2026-12-03T23:30:36Z video audio_reconfigured
+2026-12-03T23:30:36Z video audio_tracks code=1
+2026-12-03T23:30:36Z video audio_tracks_selected code=1
+2026-12-03T23:30:36Z video audio_muted code=0
+2026-12-03T23:30:36Z video audio_device_rate code=48000
+2026-12-03T23:30:36Z video audio_direct_play
+2026-12-03T23:30:36Z video audio_file_loaded
+2026-12-03T23:30:36Z video audio_tracks code=1
+2026-12-03T23:30:36Z video audio_tracks_selected code=1
+2026-12-03T23:30:36Z video audio_muted code=0
+2026-12-03T23:30:36Z video audio_device_rate code=48000
+2026-12-03T23:30:36Z video audio_playback_restart
+2026-12-03T23:30:36Z video audio_tracks code=1
+2026-12-03T23:30:36Z video audio_tracks_selected code=1
+2026-12-03T23:30:36Z video audio_muted code=0
+2026-12-03T23:30:36Z video audio_decoded_rate code=48000
+2026-12-03T23:30:36Z video audio_device_rate code=48000
+2026-12-03T23:30:36Z video playback_started
+2026-12-03T23:30:36Z video audio_output_sdl
+2026-12-03T23:30:36Z video audio_output_rate code=48000
+2026-12-03T23:30:36Z video audio_source_rate code=48000
+2026-12-03T23:30:36Z video_perf renderer_deko3d
+2026-12-03T23:30:36Z video_perf direct_play
+2026-12-03T23:30:36Z video_perf render_width code=1280
+2026-12-03T23:30:36Z video_perf render_height code=720
+2026-12-03T23:30:36Z video_perf source_width code=704
+2026-12-03T23:30:36Z video_perf source_height code=396
+2026-12-03T23:30:36Z video_perf codec_h264
+2026-12-03T23:30:36Z video_perf hwdec_nvtegra
+2026-12-03T23:30:36Z video_perf first_frame_ms code=1292
+2026-12-03T23:30:36Z video external_subtitle_loaded
+2026-12-03T23:30:37Z video audio_playback_restart
+2026-12-03T23:30:37Z video audio_tracks code=1
+2026-12-03T23:30:37Z video audio_tracks_selected code=1
+2026-12-03T23:30:37Z video audio_muted code=0
+2026-12-03T23:30:37Z video audio_decoded_rate code=48000
+2026-12-03T23:30:37Z video audio_device_rate code=48000
+2026-12-03T23:30:37Z video playback_started
+2026-12-03T23:30:37Z video audio_output_sdl
+2026-12-03T23:30:37Z video audio_output_rate code=48000
+2026-12-03T23:30:37Z video audio_source_rate code=48000
+2026-12-03T23:30:38Z video audio_playback_restart
+2026-12-03T23:30:38Z video audio_tracks code=1
+2026-12-03T23:30:38Z video audio_tracks_selected code=1
+2026-12-03T23:30:38Z video audio_muted code=0
+2026-12-03T23:30:38Z video audio_decoded_rate code=48000
+2026-12-03T23:30:38Z video audio_device_rate code=48000
+2026-12-03T23:30:38Z video playback_started
+2026-12-03T23:30:38Z video audio_output_sdl
+2026-12-03T23:30:38Z video audio_output_rate code=48000
+2026-12-03T23:30:38Z video audio_source_rate code=48000
+2026-12-03T23:30:38Z video external_subtitle_loaded
+2026-12-03T23:30:39Z video demuxer_direct_container
+2026-12-03T23:30:39Z video_perf window_ms code=2547
+2026-12-03T23:30:39Z video_perf frames code=27
+2026-12-03T23:30:39Z video_perf deko_render_avg_us code=1105
+2026-12-03T23:30:39Z video_perf deko_reuse_wait_avg_us code=27
+2026-12-03T23:30:39Z video_perf deko_import_avg_us code=365
+2026-12-03T23:30:39Z video_perf deko_submit_avg_us code=192
+2026-12-03T23:30:39Z video_perf deko_mapping_creates code=11
+2026-12-03T23:30:39Z video_perf deko_mapping_hits code=20
+2026-12-03T23:30:39Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:39Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:39Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:39Z video_perf cache_ms code=1003
+2026-12-03T23:30:39Z video_perf av_sync_ms code=319
+2026-12-03T23:30:39Z video_perf buffering code=0
+2026-12-03T23:30:39Z video_perf paused code=0
+2026-12-03T23:30:39Z video_perf main_cpu_percent code=5
+2026-12-03T23:30:39Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:39Z video loading
+2026-12-03T23:30:40Z video audio_reconfigured
+2026-12-03T23:30:40Z video audio_tracks code=1
+2026-12-03T23:30:40Z video audio_tracks_selected code=1
+2026-12-03T23:30:40Z video audio_muted code=0
+2026-12-03T23:30:40Z video audio_device_rate code=48000
+2026-12-03T23:30:40Z video audio_reconfigured
+2026-12-03T23:30:40Z video audio_tracks code=1
+2026-12-03T23:30:40Z video audio_tracks_selected code=1
+2026-12-03T23:30:40Z video audio_muted code=0
+2026-12-03T23:30:40Z video audio_device_rate code=48000
+2026-12-03T23:30:40Z video audio_direct_play
+2026-12-03T23:30:40Z video audio_file_loaded
+2026-12-03T23:30:40Z video audio_tracks code=1
+2026-12-03T23:30:40Z video audio_tracks_selected code=1
+2026-12-03T23:30:40Z video audio_muted code=0
+2026-12-03T23:30:40Z video audio_device_rate code=48000
+2026-12-03T23:30:40Z video audio_playback_restart
+2026-12-03T23:30:40Z video audio_tracks code=1
+2026-12-03T23:30:40Z video audio_tracks_selected code=1
+2026-12-03T23:30:40Z video audio_muted code=0
+2026-12-03T23:30:40Z video audio_decoded_rate code=48000
+2026-12-03T23:30:40Z video audio_device_rate code=48000
+2026-12-03T23:30:40Z video playback_started
+2026-12-03T23:30:40Z video audio_output_sdl
+2026-12-03T23:30:40Z video audio_output_rate code=48000
+2026-12-03T23:30:40Z video audio_source_rate code=48000
+2026-12-03T23:30:40Z video_perf renderer_deko3d
+2026-12-03T23:30:40Z video_perf direct_play
+2026-12-03T23:30:40Z video_perf render_width code=1280
+2026-12-03T23:30:40Z video_perf render_height code=720
+2026-12-03T23:30:40Z video_perf source_width code=704
+2026-12-03T23:30:40Z video_perf source_height code=396
+2026-12-03T23:30:40Z video_perf codec_h264
+2026-12-03T23:30:40Z video_perf hwdec_nvtegra
+2026-12-03T23:30:40Z video_perf first_frame_ms code=1289
+2026-12-03T23:30:40Z video external_subtitle_loaded
+2026-12-03T23:30:41Z video audio_playback_restart
+2026-12-03T23:30:41Z video audio_tracks code=1
+2026-12-03T23:30:41Z video audio_tracks_selected code=1
+2026-12-03T23:30:41Z video audio_muted code=0
+2026-12-03T23:30:41Z video audio_decoded_rate code=48000
+2026-12-03T23:30:41Z video audio_device_rate code=48000
+2026-12-03T23:30:41Z video playback_started
+2026-12-03T23:30:41Z video audio_output_sdl
+2026-12-03T23:30:41Z video audio_output_rate code=48000
+2026-12-03T23:30:41Z video audio_source_rate code=48000
+2026-12-03T23:30:42Z video audio_playback_restart
+2026-12-03T23:30:42Z video audio_tracks code=1
+2026-12-03T23:30:42Z video audio_tracks_selected code=1
+2026-12-03T23:30:42Z video audio_muted code=0
+2026-12-03T23:30:42Z video audio_decoded_rate code=48000
+2026-12-03T23:30:42Z video audio_device_rate code=48000
+2026-12-03T23:30:42Z video playback_started
+2026-12-03T23:30:42Z video audio_output_sdl
+2026-12-03T23:30:42Z video audio_output_rate code=48000
+2026-12-03T23:30:42Z video audio_source_rate code=48000
+2026-12-03T23:30:42Z video external_subtitle_loaded
+2026-12-03T23:30:43Z video demuxer_direct_container
+2026-12-03T23:30:43Z video_perf window_ms code=2712
+2026-12-03T23:30:43Z video_perf frames code=27
+2026-12-03T23:30:43Z video_perf deko_render_avg_us code=1214
+2026-12-03T23:30:43Z video_perf deko_reuse_wait_avg_us code=31
+2026-12-03T23:30:43Z video_perf deko_import_avg_us code=458
+2026-12-03T23:30:43Z video_perf deko_submit_avg_us code=196
+2026-12-03T23:30:43Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:43Z video_perf deko_mapping_hits code=19
+2026-12-03T23:30:43Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:43Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:43Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:43Z video_perf cache_ms code=1003
+2026-12-03T23:30:43Z video_perf av_sync_ms code=319
+2026-12-03T23:30:43Z video_perf buffering code=0
+2026-12-03T23:30:43Z video_perf paused code=0
+2026-12-03T23:30:43Z video_perf main_cpu_percent code=5
+2026-12-03T23:30:43Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:43Z video loading
+2026-12-03T23:30:44Z video audio_reconfigured
+2026-12-03T23:30:44Z video audio_tracks code=1
+2026-12-03T23:30:44Z video audio_tracks_selected code=1
+2026-12-03T23:30:44Z video audio_muted code=0
+2026-12-03T23:30:44Z video audio_device_rate code=48000
+2026-12-03T23:30:44Z video audio_reconfigured
+2026-12-03T23:30:44Z video audio_tracks code=1
+2026-12-03T23:30:44Z video audio_tracks_selected code=1
+2026-12-03T23:30:44Z video audio_muted code=0
+2026-12-03T23:30:44Z video audio_device_rate code=48000
+2026-12-03T23:30:44Z video audio_direct_play
+2026-12-03T23:30:44Z video audio_file_loaded
+2026-12-03T23:30:44Z video audio_tracks code=1
+2026-12-03T23:30:44Z video audio_tracks_selected code=1
+2026-12-03T23:30:44Z video audio_muted code=0
+2026-12-03T23:30:44Z video audio_decoded_rate code=48000
+2026-12-03T23:30:44Z video audio_device_rate code=48000
+2026-12-03T23:30:44Z video audio_playback_restart
+2026-12-03T23:30:44Z video audio_tracks code=1
+2026-12-03T23:30:44Z video audio_tracks_selected code=1
+2026-12-03T23:30:44Z video audio_muted code=0
+2026-12-03T23:30:44Z video audio_decoded_rate code=48000
+2026-12-03T23:30:44Z video audio_device_rate code=48000
+2026-12-03T23:30:44Z video playback_started
+2026-12-03T23:30:44Z video audio_output_sdl
+2026-12-03T23:30:44Z video audio_output_rate code=48000
+2026-12-03T23:30:44Z video audio_source_rate code=48000
+2026-12-03T23:30:44Z video_perf renderer_deko3d
+2026-12-03T23:30:44Z video_perf direct_play
+2026-12-03T23:30:44Z video_perf render_width code=1280
+2026-12-03T23:30:44Z video_perf render_height code=720
+2026-12-03T23:30:44Z video_perf source_width code=704
+2026-12-03T23:30:44Z video_perf source_height code=396
+2026-12-03T23:30:44Z video_perf codec_h264
+2026-12-03T23:30:44Z video_perf hwdec_nvtegra
+2026-12-03T23:30:44Z video_perf first_frame_ms code=1517
+2026-12-03T23:30:45Z video external_subtitle_loaded
+2026-12-03T23:30:45Z video_perf window_ms code=475
+2026-12-03T23:30:45Z video_perf frames code=8
+2026-12-03T23:30:45Z video_perf deko_render_avg_us code=1757
+2026-12-03T23:30:45Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:30:45Z video_perf deko_import_avg_us code=1176
+2026-12-03T23:30:45Z video_perf deko_submit_avg_us code=190
+2026-12-03T23:30:45Z video_perf deko_mapping_creates code=8
+2026-12-03T23:30:45Z video_perf deko_mapping_hits code=2
+2026-12-03T23:30:45Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:45Z video_perf renderer_drops_total code=1
+2026-12-03T23:30:45Z video_perf stream_fps_milli code=24000
+2026-12-03T23:30:45Z video_perf cache_ms code=1003
+2026-12-03T23:30:45Z video_perf av_sync_ms code=6
+2026-12-03T23:30:45Z video_perf buffering code=0
+2026-12-03T23:30:45Z video_perf paused code=0
+2026-12-03T23:30:45Z video_perf main_cpu_percent code=5
+2026-12-03T23:30:45Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:45Z video stopped
+2026-12-03T23:30:46Z video demuxer_direct_container
+2026-12-03T23:30:46Z video loading
+2026-12-03T23:30:47Z video audio_reconfigured
+2026-12-03T23:30:47Z video audio_tracks code=1
+2026-12-03T23:30:47Z video audio_tracks_selected code=1
+2026-12-03T23:30:47Z video audio_muted code=0
+2026-12-03T23:30:47Z video audio_reconfigured
+2026-12-03T23:30:47Z video audio_tracks code=1
+2026-12-03T23:30:47Z video audio_tracks_selected code=1
+2026-12-03T23:30:47Z video audio_muted code=0
+2026-12-03T23:30:48Z video audio_direct_play
+2026-12-03T23:30:48Z video audio_file_loaded
+2026-12-03T23:30:48Z video audio_tracks code=1
+2026-12-03T23:30:48Z video audio_tracks_selected code=1
+2026-12-03T23:30:48Z video audio_muted code=0
+2026-12-03T23:30:48Z video audio_decoded_rate code=44100
+2026-12-03T23:30:48Z video audio_device_rate code=48000
+2026-12-03T23:30:48Z video audio_reconfigured
+2026-12-03T23:30:48Z video audio_tracks code=1
+2026-12-03T23:30:48Z video audio_tracks_selected code=1
+2026-12-03T23:30:48Z video audio_muted code=0
+2026-12-03T23:30:48Z video audio_decoded_rate code=44100
+2026-12-03T23:30:48Z video audio_device_rate code=48000
+2026-12-03T23:30:48Z video audio_playback_restart
+2026-12-03T23:30:48Z video audio_tracks code=1
+2026-12-03T23:30:48Z video audio_tracks_selected code=1
+2026-12-03T23:30:48Z video audio_muted code=0
+2026-12-03T23:30:48Z video audio_decoded_rate code=44100
+2026-12-03T23:30:48Z video audio_device_rate code=48000
+2026-12-03T23:30:48Z video playback_started
+2026-12-03T23:30:48Z video audio_output_sdl
+2026-12-03T23:30:48Z video audio_output_rate code=48000
+2026-12-03T23:30:48Z video audio_source_rate code=44100
+2026-12-03T23:30:48Z video_perf renderer_deko3d
+2026-12-03T23:30:48Z video_perf direct_play
+2026-12-03T23:30:48Z video_perf render_width code=1280
+2026-12-03T23:30:48Z video_perf render_height code=720
+2026-12-03T23:30:48Z video_perf source_width code=640
+2026-12-03T23:30:48Z video_perf source_height code=360
+2026-12-03T23:30:48Z video_perf codec_h264
+2026-12-03T23:30:48Z video_perf hwdec_nvtegra
+2026-12-03T23:30:48Z video nvtegra_shared_input
+2026-12-03T23:30:48Z video_perf first_frame_ms code=1539
+2026-12-03T23:30:49Z video external_subtitle_loaded
+2026-12-03T23:30:49Z video audio_playback_restart
+2026-12-03T23:30:49Z video audio_tracks code=1
+2026-12-03T23:30:49Z video audio_tracks_selected code=1
+2026-12-03T23:30:49Z video audio_muted code=0
+2026-12-03T23:30:49Z video audio_decoded_rate code=44100
+2026-12-03T23:30:49Z video audio_device_rate code=48000
+2026-12-03T23:30:49Z video playback_started
+2026-12-03T23:30:49Z video audio_output_sdl
+2026-12-03T23:30:49Z video audio_output_rate code=48000
+2026-12-03T23:30:49Z video audio_source_rate code=44100
+2026-12-03T23:30:50Z video audio_playback_restart
+2026-12-03T23:30:50Z video audio_tracks code=1
+2026-12-03T23:30:50Z video audio_tracks_selected code=1
+2026-12-03T23:30:50Z video audio_muted code=0
+2026-12-03T23:30:50Z video audio_decoded_rate code=44100
+2026-12-03T23:30:50Z video audio_device_rate code=48000
+2026-12-03T23:30:50Z video playback_started
+2026-12-03T23:30:50Z video audio_output_sdl
+2026-12-03T23:30:50Z video audio_output_rate code=48000
+2026-12-03T23:30:50Z video audio_source_rate code=44100
+2026-12-03T23:30:50Z video external_subtitle_loaded
+2026-12-03T23:30:51Z video demuxer_direct_container
+2026-12-03T23:30:51Z video_perf window_ms code=2605
+2026-12-03T23:30:51Z video_perf frames code=32
+2026-12-03T23:30:51Z video_perf deko_render_avg_us code=2540
+2026-12-03T23:30:51Z video_perf deko_reuse_wait_avg_us code=1
+2026-12-03T23:30:51Z video_perf deko_import_avg_us code=514
+2026-12-03T23:30:51Z video_perf deko_submit_avg_us code=231
+2026-12-03T23:30:51Z video_perf deko_mapping_creates code=13
+2026-12-03T23:30:51Z video_perf deko_mapping_hits code=19
+2026-12-03T23:30:51Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:51Z video_perf renderer_drops_total code=2
+2026-12-03T23:30:51Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:51Z video_perf cache_ms code=1022
+2026-12-03T23:30:51Z video_perf av_sync_ms code=314
+2026-12-03T23:30:51Z video_perf buffering code=0
+2026-12-03T23:30:51Z video_perf paused code=0
+2026-12-03T23:30:51Z video_perf main_cpu_percent code=7
+2026-12-03T23:30:51Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:51Z video loading
+2026-12-03T23:30:52Z video audio_reconfigured
+2026-12-03T23:30:52Z video audio_tracks code=1
+2026-12-03T23:30:52Z video audio_tracks_selected code=1
+2026-12-03T23:30:52Z video audio_muted code=0
+2026-12-03T23:30:52Z video audio_device_rate code=48000
+2026-12-03T23:30:52Z video audio_reconfigured
+2026-12-03T23:30:52Z video audio_tracks code=1
+2026-12-03T23:30:52Z video audio_tracks_selected code=1
+2026-12-03T23:30:52Z video audio_muted code=0
+2026-12-03T23:30:52Z video audio_device_rate code=48000
+2026-12-03T23:30:52Z video audio_direct_play
+2026-12-03T23:30:52Z video audio_file_loaded
+2026-12-03T23:30:52Z video audio_tracks code=1
+2026-12-03T23:30:52Z video audio_tracks_selected code=1
+2026-12-03T23:30:52Z video audio_muted code=0
+2026-12-03T23:30:52Z video audio_decoded_rate code=44100
+2026-12-03T23:30:52Z video audio_device_rate code=48000
+2026-12-03T23:30:52Z video audio_playback_restart
+2026-12-03T23:30:52Z video audio_tracks code=1
+2026-12-03T23:30:52Z video audio_tracks_selected code=1
+2026-12-03T23:30:52Z video audio_muted code=0
+2026-12-03T23:30:52Z video audio_decoded_rate code=44100
+2026-12-03T23:30:52Z video audio_device_rate code=48000
+2026-12-03T23:30:52Z video playback_started
+2026-12-03T23:30:52Z video audio_output_sdl
+2026-12-03T23:30:52Z video audio_output_rate code=48000
+2026-12-03T23:30:52Z video audio_source_rate code=44100
+2026-12-03T23:30:52Z video_perf renderer_deko3d
+2026-12-03T23:30:52Z video_perf direct_play
+2026-12-03T23:30:52Z video_perf render_width code=1280
+2026-12-03T23:30:52Z video_perf render_height code=720
+2026-12-03T23:30:52Z video_perf source_width code=640
+2026-12-03T23:30:52Z video_perf source_height code=360
+2026-12-03T23:30:52Z video_perf codec_h264
+2026-12-03T23:30:52Z video_perf hwdec_nvtegra
+2026-12-03T23:30:52Z video_perf first_frame_ms code=1360
+2026-12-03T23:30:53Z video external_subtitle_loaded
+2026-12-03T23:30:53Z video audio_playback_restart
+2026-12-03T23:30:53Z video audio_tracks code=1
+2026-12-03T23:30:53Z video audio_tracks_selected code=1
+2026-12-03T23:30:53Z video audio_muted code=0
+2026-12-03T23:30:53Z video audio_decoded_rate code=44100
+2026-12-03T23:30:53Z video audio_device_rate code=48000
+2026-12-03T23:30:53Z video playback_started
+2026-12-03T23:30:53Z video audio_output_sdl
+2026-12-03T23:30:53Z video audio_output_rate code=48000
+2026-12-03T23:30:53Z video audio_source_rate code=44100
+2026-12-03T23:30:54Z video audio_playback_restart
+2026-12-03T23:30:54Z video audio_tracks code=1
+2026-12-03T23:30:54Z video audio_tracks_selected code=1
+2026-12-03T23:30:54Z video audio_muted code=0
+2026-12-03T23:30:54Z video audio_decoded_rate code=44100
+2026-12-03T23:30:54Z video audio_device_rate code=48000
+2026-12-03T23:30:54Z video playback_started
+2026-12-03T23:30:54Z video audio_output_sdl
+2026-12-03T23:30:54Z video audio_output_rate code=48000
+2026-12-03T23:30:54Z video audio_source_rate code=44100
+2026-12-03T23:30:54Z video external_subtitle_loaded
+2026-12-03T23:30:55Z video demuxer_direct_container
+2026-12-03T23:30:55Z video_perf window_ms code=2685
+2026-12-03T23:30:55Z video_perf frames code=26
+2026-12-03T23:30:55Z video_perf deko_render_avg_us code=2607
+2026-12-03T23:30:55Z video_perf deko_reuse_wait_avg_us code=4
+2026-12-03T23:30:55Z video_perf deko_import_avg_us code=388
+2026-12-03T23:30:55Z video_perf deko_submit_avg_us code=241
+2026-12-03T23:30:55Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:55Z video_perf deko_mapping_hits code=17
+2026-12-03T23:30:55Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:55Z video_perf renderer_drops_total code=8
+2026-12-03T23:30:55Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:55Z video_perf cache_ms code=1022
+2026-12-03T23:30:55Z video_perf av_sync_ms code=325
+2026-12-03T23:30:55Z video_perf buffering code=0
+2026-12-03T23:30:55Z video_perf paused code=0
+2026-12-03T23:30:55Z video_perf main_cpu_percent code=7
+2026-12-03T23:30:55Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:55Z video loading
+2026-12-03T23:30:56Z video audio_reconfigured
+2026-12-03T23:30:56Z video audio_tracks code=1
+2026-12-03T23:30:56Z video audio_tracks_selected code=1
+2026-12-03T23:30:56Z video audio_muted code=0
+2026-12-03T23:30:56Z video audio_device_rate code=48000
+2026-12-03T23:30:56Z video audio_reconfigured
+2026-12-03T23:30:56Z video audio_tracks code=1
+2026-12-03T23:30:56Z video audio_tracks_selected code=1
+2026-12-03T23:30:56Z video audio_muted code=0
+2026-12-03T23:30:56Z video audio_device_rate code=48000
+2026-12-03T23:30:56Z video audio_direct_play
+2026-12-03T23:30:56Z video audio_file_loaded
+2026-12-03T23:30:56Z video audio_tracks code=1
+2026-12-03T23:30:56Z video audio_tracks_selected code=1
+2026-12-03T23:30:56Z video audio_muted code=0
+2026-12-03T23:30:56Z video audio_decoded_rate code=44100
+2026-12-03T23:30:56Z video audio_device_rate code=48000
+2026-12-03T23:30:56Z video audio_playback_restart
+2026-12-03T23:30:56Z video audio_tracks code=1
+2026-12-03T23:30:56Z video audio_tracks_selected code=1
+2026-12-03T23:30:56Z video audio_muted code=0
+2026-12-03T23:30:56Z video audio_decoded_rate code=44100
+2026-12-03T23:30:56Z video audio_device_rate code=48000
+2026-12-03T23:30:56Z video playback_started
+2026-12-03T23:30:56Z video audio_output_sdl
+2026-12-03T23:30:56Z video audio_output_rate code=48000
+2026-12-03T23:30:56Z video audio_source_rate code=44100
+2026-12-03T23:30:56Z video_perf renderer_deko3d
+2026-12-03T23:30:56Z video_perf direct_play
+2026-12-03T23:30:56Z video_perf render_width code=1280
+2026-12-03T23:30:56Z video_perf render_height code=720
+2026-12-03T23:30:56Z video_perf source_width code=640
+2026-12-03T23:30:56Z video_perf source_height code=360
+2026-12-03T23:30:56Z video_perf codec_h264
+2026-12-03T23:30:56Z video_perf hwdec_nvtegra
+2026-12-03T23:30:56Z video_perf first_frame_ms code=1395
+2026-12-03T23:30:57Z video external_subtitle_loaded
+2026-12-03T23:30:57Z video audio_playback_restart
+2026-12-03T23:30:57Z video audio_tracks code=1
+2026-12-03T23:30:57Z video audio_tracks_selected code=1
+2026-12-03T23:30:57Z video audio_muted code=0
+2026-12-03T23:30:57Z video audio_decoded_rate code=44100
+2026-12-03T23:30:57Z video audio_device_rate code=48000
+2026-12-03T23:30:57Z video playback_started
+2026-12-03T23:30:57Z video audio_output_sdl
+2026-12-03T23:30:57Z video audio_output_rate code=48000
+2026-12-03T23:30:57Z video audio_source_rate code=44100
+2026-12-03T23:30:58Z video audio_playback_restart
+2026-12-03T23:30:58Z video audio_tracks code=1
+2026-12-03T23:30:58Z video audio_tracks_selected code=1
+2026-12-03T23:30:58Z video audio_muted code=0
+2026-12-03T23:30:58Z video audio_decoded_rate code=44100
+2026-12-03T23:30:58Z video audio_device_rate code=48000
+2026-12-03T23:30:58Z video playback_started
+2026-12-03T23:30:58Z video audio_output_sdl
+2026-12-03T23:30:58Z video audio_output_rate code=48000
+2026-12-03T23:30:58Z video audio_source_rate code=44100
+2026-12-03T23:30:59Z video external_subtitle_loaded
+2026-12-03T23:30:59Z video demuxer_direct_container
+2026-12-03T23:30:59Z video_perf window_ms code=2762
+2026-12-03T23:30:59Z video_perf frames code=26
+2026-12-03T23:30:59Z video_perf deko_render_avg_us code=3360
+2026-12-03T23:30:59Z video_perf deko_reuse_wait_avg_us code=9
+2026-12-03T23:30:59Z video_perf deko_import_avg_us code=538
+2026-12-03T23:30:59Z video_perf deko_submit_avg_us code=239
+2026-12-03T23:30:59Z video_perf deko_mapping_creates code=12
+2026-12-03T23:30:59Z video_perf deko_mapping_hits code=18
+2026-12-03T23:30:59Z video_perf decoder_drops_total code=0
+2026-12-03T23:30:59Z video_perf renderer_drops_total code=4
+2026-12-03T23:30:59Z video_perf stream_fps_milli code=23976
+2026-12-03T23:30:59Z video_perf cache_ms code=1022
+2026-12-03T23:30:59Z video_perf av_sync_ms code=545
+2026-12-03T23:30:59Z video_perf buffering code=0
+2026-12-03T23:30:59Z video_perf paused code=0
+2026-12-03T23:30:59Z video_perf main_cpu_percent code=9
+2026-12-03T23:30:59Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:30:59Z video loading
+2026-12-03T23:31:00Z video audio_reconfigured
+2026-12-03T23:31:00Z video audio_tracks code=1
+2026-12-03T23:31:00Z video audio_tracks_selected code=1
+2026-12-03T23:31:00Z video audio_muted code=0
+2026-12-03T23:31:00Z video audio_device_rate code=48000
+2026-12-03T23:31:00Z video audio_reconfigured
+2026-12-03T23:31:00Z video audio_tracks code=1
+2026-12-03T23:31:00Z video audio_tracks_selected code=1
+2026-12-03T23:31:00Z video audio_muted code=0
+2026-12-03T23:31:00Z video audio_device_rate code=48000
+2026-12-03T23:31:00Z video audio_direct_play
+2026-12-03T23:31:00Z video audio_file_loaded
+2026-12-03T23:31:00Z video audio_tracks code=1
+2026-12-03T23:31:00Z video audio_tracks_selected code=1
+2026-12-03T23:31:00Z video audio_muted code=0
+2026-12-03T23:31:00Z video audio_decoded_rate code=44100
+2026-12-03T23:31:00Z video audio_device_rate code=48000
+2026-12-03T23:31:00Z video audio_playback_restart
+2026-12-03T23:31:00Z video audio_tracks code=1
+2026-12-03T23:31:00Z video audio_tracks_selected code=1
+2026-12-03T23:31:00Z video audio_muted code=0
+2026-12-03T23:31:00Z video audio_decoded_rate code=44100
+2026-12-03T23:31:00Z video audio_device_rate code=48000
+2026-12-03T23:31:00Z video playback_started
+2026-12-03T23:31:00Z video audio_output_sdl
+2026-12-03T23:31:00Z video audio_output_rate code=48000
+2026-12-03T23:31:00Z video audio_source_rate code=44100
+2026-12-03T23:31:00Z video_perf renderer_deko3d
+2026-12-03T23:31:00Z video_perf direct_play
+2026-12-03T23:31:00Z video_perf render_width code=1280
+2026-12-03T23:31:00Z video_perf render_height code=720
+2026-12-03T23:31:00Z video_perf source_width code=640
+2026-12-03T23:31:00Z video_perf source_height code=360
+2026-12-03T23:31:00Z video_perf codec_h264
+2026-12-03T23:31:00Z video_perf hwdec_nvtegra
+2026-12-03T23:31:00Z video_perf first_frame_ms code=1364
+2026-12-03T23:31:01Z video external_subtitle_loaded
+2026-12-03T23:31:01Z video_perf window_ms code=513
+2026-12-03T23:31:01Z video_perf frames code=7
+2026-12-03T23:31:01Z video_perf deko_render_avg_us code=2179
+2026-12-03T23:31:01Z video_perf deko_reuse_wait_avg_us code=3
+2026-12-03T23:31:01Z video_perf deko_import_avg_us code=1293
+2026-12-03T23:31:01Z video_perf deko_submit_avg_us code=307
+2026-12-03T23:31:01Z video_perf deko_mapping_creates code=8
+2026-12-03T23:31:01Z video_perf deko_mapping_hits code=3
+2026-12-03T23:31:01Z video_perf decoder_drops_total code=0
+2026-12-03T23:31:01Z video_perf renderer_drops_total code=4
+2026-12-03T23:31:01Z video_perf stream_fps_milli code=23976
+2026-12-03T23:31:01Z video_perf cache_ms code=1022
+2026-12-03T23:31:01Z video_perf av_sync_ms code=2
+2026-12-03T23:31:01Z video_perf buffering code=0
+2026-12-03T23:31:01Z video_perf paused code=0
+2026-12-03T23:31:01Z video_perf main_cpu_percent code=5
+2026-12-03T23:31:01Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:31:01Z video stopped
+2026-12-03T23:31:03Z video demuxer_direct_container
+2026-12-03T23:31:03Z video loading
+2026-12-03T23:31:04Z video audio_reconfigured
+2026-12-03T23:31:04Z video audio_tracks code=1
+2026-12-03T23:31:04Z video audio_tracks_selected code=1
+2026-12-03T23:31:04Z video audio_muted code=0
+2026-12-03T23:31:04Z video audio_reconfigured
+2026-12-03T23:31:04Z video audio_tracks code=1
+2026-12-03T23:31:04Z video audio_tracks_selected code=1
+2026-12-03T23:31:04Z video audio_muted code=0
+2026-12-03T23:31:04Z video audio_direct_play
+2026-12-03T23:31:04Z video audio_file_loaded
+2026-12-03T23:31:04Z video audio_tracks code=1
+2026-12-03T23:31:04Z video audio_tracks_selected code=1
+2026-12-03T23:31:04Z video audio_muted code=0
+2026-12-03T23:31:04Z video audio_decoded_rate code=48000
+2026-12-03T23:31:04Z video audio_device_rate code=48000
+2026-12-03T23:31:04Z video audio_reconfigured
+2026-12-03T23:31:04Z video audio_tracks code=1
+2026-12-03T23:31:04Z video audio_tracks_selected code=1
+2026-12-03T23:31:04Z video audio_muted code=0
+2026-12-03T23:31:04Z video audio_decoded_rate code=48000
+2026-12-03T23:31:04Z video audio_device_rate code=48000
+2026-12-03T23:31:04Z video audio_playback_restart
+2026-12-03T23:31:04Z video audio_tracks code=1
+2026-12-03T23:31:04Z video audio_tracks_selected code=1
+2026-12-03T23:31:04Z video audio_muted code=0
+2026-12-03T23:31:04Z video audio_decoded_rate code=48000
+2026-12-03T23:31:04Z video audio_device_rate code=48000
+2026-12-03T23:31:04Z video playback_started
+2026-12-03T23:31:04Z video audio_output_sdl
+2026-12-03T23:31:04Z video audio_output_rate code=48000
+2026-12-03T23:31:04Z video audio_source_rate code=48000
+2026-12-03T23:31:04Z video_perf renderer_deko3d
+2026-12-03T23:31:04Z video_perf direct_play
+2026-12-03T23:31:04Z video_perf render_width code=1280
+2026-12-03T23:31:04Z video_perf render_height code=720
+2026-12-03T23:31:04Z video_perf source_width code=704
+2026-12-03T23:31:04Z video_perf source_height code=396
+2026-12-03T23:31:04Z video_perf codec_h264
+2026-12-03T23:31:04Z video_perf hwdec_nvtegra
+2026-12-03T23:31:04Z video nvtegra_shared_input
+2026-12-03T23:31:04Z video_perf first_frame_ms code=1520
+2026-12-03T23:31:05Z video external_subtitle_loaded
+2026-12-03T23:31:05Z video audio_playback_restart
+2026-12-03T23:31:05Z video audio_tracks code=1
+2026-12-03T23:31:05Z video audio_tracks_selected code=1
+2026-12-03T23:31:05Z video audio_muted code=0
+2026-12-03T23:31:05Z video audio_decoded_rate code=48000
+2026-12-03T23:31:05Z video audio_device_rate code=48000
+2026-12-03T23:31:05Z video playback_started
+2026-12-03T23:31:06Z video audio_output_sdl
+2026-12-03T23:31:06Z video audio_output_rate code=48000
+2026-12-03T23:31:06Z video audio_source_rate code=48000
+2026-12-03T23:31:07Z video audio_playback_restart
+2026-12-03T23:31:07Z video audio_tracks code=1
+2026-12-03T23:31:07Z video audio_tracks_selected code=1
+2026-12-03T23:31:07Z video audio_muted code=0
+2026-12-03T23:31:07Z video audio_decoded_rate code=48000
+2026-12-03T23:31:07Z video audio_device_rate code=48000
+2026-12-03T23:31:07Z video playback_started
+2026-12-03T23:31:07Z video audio_output_sdl
+2026-12-03T23:31:07Z video audio_output_rate code=48000
+2026-12-03T23:31:07Z video audio_source_rate code=48000
+2026-12-03T23:31:07Z video external_subtitle_loaded
+2026-12-03T23:31:08Z video demuxer_direct_container
+2026-12-03T23:31:08Z video_perf window_ms code=3135
+2026-12-03T23:31:08Z video_perf frames code=32
+2026-12-03T23:31:08Z video_perf deko_render_avg_us code=1390
+2026-12-03T23:31:08Z video_perf deko_reuse_wait_avg_us code=5
+2026-12-03T23:31:08Z video_perf deko_import_avg_us code=470
+2026-12-03T23:31:08Z video_perf deko_submit_avg_us code=221
+2026-12-03T23:31:08Z video_perf deko_mapping_creates code=12
+2026-12-03T23:31:08Z video_perf deko_mapping_hits code=20
+2026-12-03T23:31:08Z video_perf decoder_drops_total code=0
+2026-12-03T23:31:08Z video_perf renderer_drops_total code=7
+2026-12-03T23:31:08Z video_perf stream_fps_milli code=24000
+2026-12-03T23:31:08Z video_perf cache_ms code=1003
+2026-12-03T23:31:08Z video_perf av_sync_ms code=0
+2026-12-03T23:31:08Z video_perf buffering code=0
+2026-12-03T23:31:08Z video_perf paused code=0
+2026-12-03T23:31:08Z video_perf main_cpu_percent code=7
+2026-12-03T23:31:08Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:31:08Z video loading
+2026-12-03T23:31:09Z video audio_reconfigured
+2026-12-03T23:31:09Z video audio_tracks code=1
+2026-12-03T23:31:09Z video audio_tracks_selected code=1
+2026-12-03T23:31:09Z video audio_muted code=0
+2026-12-03T23:31:09Z video audio_device_rate code=48000
+2026-12-03T23:31:09Z video audio_reconfigured
+2026-12-03T23:31:09Z video audio_tracks code=1
+2026-12-03T23:31:09Z video audio_tracks_selected code=1
+2026-12-03T23:31:09Z video audio_muted code=0
+2026-12-03T23:31:09Z video audio_device_rate code=48000
+2026-12-03T23:31:09Z video audio_direct_play
+2026-12-03T23:31:09Z video audio_file_loaded
+2026-12-03T23:31:09Z video audio_tracks code=1
+2026-12-03T23:31:09Z video audio_tracks_selected code=1
+2026-12-03T23:31:09Z video audio_muted code=0
+2026-12-03T23:31:09Z video audio_decoded_rate code=48000
+2026-12-03T23:31:09Z video audio_device_rate code=48000
+2026-12-03T23:31:09Z video audio_playback_restart
+2026-12-03T23:31:09Z video audio_tracks code=1
+2026-12-03T23:31:09Z video audio_tracks_selected code=1
+2026-12-03T23:31:09Z video audio_muted code=0
+2026-12-03T23:31:09Z video audio_decoded_rate code=48000
+2026-12-03T23:31:09Z video audio_device_rate code=48000
+2026-12-03T23:31:09Z video playback_started
+2026-12-03T23:31:09Z video audio_output_sdl
+2026-12-03T23:31:09Z video audio_output_rate code=48000
+2026-12-03T23:31:09Z video audio_source_rate code=48000
+2026-12-03T23:31:09Z video_perf renderer_deko3d
+2026-12-03T23:31:09Z video_perf direct_play
+2026-12-03T23:31:09Z video_perf render_width code=1280
+2026-12-03T23:31:09Z video_perf render_height code=720
+2026-12-03T23:31:09Z video_perf source_width code=704
+2026-12-03T23:31:09Z video_perf source_height code=396
+2026-12-03T23:31:09Z video_perf codec_h264
+2026-12-03T23:31:09Z video_perf hwdec_nvtegra
+2026-12-03T23:31:09Z video_perf first_frame_ms code=1426
+2026-12-03T23:31:10Z video external_subtitle_loaded
+2026-12-03T23:31:10Z video audio_playback_restart
+2026-12-03T23:31:10Z video audio_tracks code=1
+2026-12-03T23:31:10Z video audio_tracks_selected code=1
+2026-12-03T23:31:10Z video audio_muted code=0
+2026-12-03T23:31:10Z video audio_decoded_rate code=48000
+2026-12-03T23:31:10Z video audio_device_rate code=48000
+2026-12-03T23:31:10Z video playback_started
+2026-12-03T23:31:10Z video audio_output_sdl
+2026-12-03T23:31:10Z video audio_output_rate code=48000
+2026-12-03T23:31:10Z video audio_source_rate code=48000
+2026-12-03T23:31:11Z video audio_playback_restart
+2026-12-03T23:31:11Z video audio_tracks code=1
+2026-12-03T23:31:11Z video audio_tracks_selected code=1
+2026-12-03T23:31:11Z video audio_muted code=0
+2026-12-03T23:31:11Z video audio_decoded_rate code=48000
+2026-12-03T23:31:11Z video audio_device_rate code=48000
+2026-12-03T23:31:11Z video playback_started
+2026-12-03T23:31:11Z video audio_output_sdl
+2026-12-03T23:31:11Z video audio_output_rate code=48000
+2026-12-03T23:31:11Z video audio_source_rate code=48000
+2026-12-03T23:31:12Z video external_subtitle_loaded
+2026-12-03T23:31:12Z video demuxer_direct_container
+2026-12-03T23:31:12Z video_perf window_ms code=2896
+2026-12-03T23:31:12Z video_perf frames code=26
+2026-12-03T23:31:12Z video_perf deko_render_avg_us code=1471
+2026-12-03T23:31:12Z video_perf deko_reuse_wait_avg_us code=34
+2026-12-03T23:31:12Z video_perf deko_import_avg_us code=403
+2026-12-03T23:31:12Z video_perf deko_submit_avg_us code=234
+2026-12-03T23:31:12Z video_perf deko_mapping_creates code=12
+2026-12-03T23:31:12Z video_perf deko_mapping_hits code=18
+2026-12-03T23:31:12Z video_perf decoder_drops_total code=0
+2026-12-03T23:31:12Z video_perf renderer_drops_total code=2
+2026-12-03T23:31:12Z video_perf stream_fps_milli code=24000
+2026-12-03T23:31:12Z video_perf cache_ms code=1003
+2026-12-03T23:31:12Z video_perf av_sync_ms code=314
+2026-12-03T23:31:12Z video_perf buffering code=0
+2026-12-03T23:31:12Z video_perf paused code=0
+2026-12-03T23:31:12Z video_perf main_cpu_percent code=6
+2026-12-03T23:31:12Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:31:12Z video loading
+2026-12-03T23:31:13Z video audio_reconfigured
+2026-12-03T23:31:13Z video audio_tracks code=1
+2026-12-03T23:31:13Z video audio_tracks_selected code=1
+2026-12-03T23:31:13Z video audio_muted code=0
+2026-12-03T23:31:13Z video audio_device_rate code=48000
+2026-12-03T23:31:13Z video audio_reconfigured
+2026-12-03T23:31:13Z video audio_tracks code=1
+2026-12-03T23:31:13Z video audio_tracks_selected code=1
+2026-12-03T23:31:13Z video audio_muted code=0
+2026-12-03T23:31:13Z video audio_device_rate code=48000
+2026-12-03T23:31:13Z video audio_direct_play
+2026-12-03T23:31:13Z video audio_file_loaded
+2026-12-03T23:31:13Z video audio_tracks code=1
+2026-12-03T23:31:13Z video audio_tracks_selected code=1
+2026-12-03T23:31:13Z video audio_muted code=0
+2026-12-03T23:31:13Z video audio_decoded_rate code=48000
+2026-12-03T23:31:13Z video audio_device_rate code=48000
+2026-12-03T23:31:13Z video audio_playback_restart
+2026-12-03T23:31:13Z video audio_tracks code=1
+2026-12-03T23:31:13Z video audio_tracks_selected code=1
+2026-12-03T23:31:13Z video audio_muted code=0
+2026-12-03T23:31:13Z video audio_decoded_rate code=48000
+2026-12-03T23:31:13Z video audio_device_rate code=48000
+2026-12-03T23:31:13Z video playback_started
+2026-12-03T23:31:13Z video audio_output_sdl
+2026-12-03T23:31:13Z video audio_output_rate code=48000
+2026-12-03T23:31:13Z video audio_source_rate code=48000
+2026-12-03T23:31:13Z video_perf renderer_deko3d
+2026-12-03T23:31:13Z video_perf direct_play
+2026-12-03T23:31:13Z video_perf render_width code=1280
+2026-12-03T23:31:13Z video_perf render_height code=720
+2026-12-03T23:31:13Z video_perf source_width code=704
+2026-12-03T23:31:13Z video_perf source_height code=396
+2026-12-03T23:31:13Z video_perf codec_h264
+2026-12-03T23:31:13Z video_perf hwdec_nvtegra
+2026-12-03T23:31:13Z video_perf first_frame_ms code=1366
+2026-12-03T23:31:14Z video external_subtitle_loaded
+2026-12-03T23:31:14Z video audio_playback_restart
+2026-12-03T23:31:14Z video audio_tracks code=1
+2026-12-03T23:31:14Z video audio_tracks_selected code=1
+2026-12-03T23:31:14Z video audio_muted code=0
+2026-12-03T23:31:14Z video audio_decoded_rate code=48000
+2026-12-03T23:31:14Z video audio_device_rate code=48000
+2026-12-03T23:31:14Z video playback_started
+2026-12-03T23:31:14Z video audio_output_sdl
+2026-12-03T23:31:14Z video audio_output_rate code=48000
+2026-12-03T23:31:14Z video audio_source_rate code=48000
+2026-12-03T23:31:15Z video audio_playback_restart
+2026-12-03T23:31:15Z video audio_tracks code=1
+2026-12-03T23:31:15Z video audio_tracks_selected code=1
+2026-12-03T23:31:16Z video audio_muted code=0
+2026-12-03T23:31:16Z video audio_decoded_rate code=48000
+2026-12-03T23:31:16Z video audio_device_rate code=48000
+2026-12-03T23:31:16Z video playback_started
+2026-12-03T23:31:16Z video audio_output_sdl
+2026-12-03T23:31:16Z video audio_output_rate code=48000
+2026-12-03T23:31:16Z video audio_source_rate code=48000
+2026-12-03T23:31:16Z video external_subtitle_loaded
+2026-12-03T23:31:16Z video demuxer_direct_container
+2026-12-03T23:31:16Z video_perf window_ms code=3118
+2026-12-03T23:31:16Z video_perf frames code=26
+2026-12-03T23:31:17Z video_perf deko_render_avg_us code=1560
+2026-12-03T23:31:17Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:31:17Z video_perf deko_import_avg_us code=447
+2026-12-03T23:31:17Z video_perf deko_submit_avg_us code=252
+2026-12-03T23:31:17Z video_perf deko_mapping_creates code=12
+2026-12-03T23:31:17Z video_perf deko_mapping_hits code=17
+2026-12-03T23:31:17Z video_perf decoder_drops_total code=0
+2026-12-03T23:31:17Z video_perf renderer_drops_total code=10
+2026-12-03T23:31:17Z video_perf stream_fps_milli code=24000
+2026-12-03T23:31:17Z video_perf cache_ms code=1003
+2026-12-03T23:31:17Z video_perf av_sync_ms code=0
+2026-12-03T23:31:17Z video_perf buffering code=0
+2026-12-03T23:31:17Z video_perf paused code=0
+2026-12-03T23:31:17Z video_perf main_cpu_percent code=7
+2026-12-03T23:31:17Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:31:17Z video loading
+2026-12-03T23:31:18Z video audio_reconfigured
+2026-12-03T23:31:18Z video audio_tracks code=1
+2026-12-03T23:31:18Z video audio_tracks_selected code=1
+2026-12-03T23:31:18Z video audio_muted code=0
+2026-12-03T23:31:18Z video audio_device_rate code=48000
+2026-12-03T23:31:18Z video audio_reconfigured
+2026-12-03T23:31:18Z video audio_tracks code=1
+2026-12-03T23:31:18Z video audio_tracks_selected code=1
+2026-12-03T23:31:18Z video audio_muted code=0
+2026-12-03T23:31:18Z video audio_device_rate code=48000
+2026-12-03T23:31:18Z video audio_direct_play
+2026-12-03T23:31:18Z video audio_file_loaded
+2026-12-03T23:31:18Z video audio_tracks code=1
+2026-12-03T23:31:18Z video audio_tracks_selected code=1
+2026-12-03T23:31:18Z video audio_muted code=0
+2026-12-03T23:31:18Z video audio_device_rate code=48000
+2026-12-03T23:31:18Z video audio_playback_restart
+2026-12-03T23:31:18Z video audio_tracks code=1
+2026-12-03T23:31:18Z video audio_tracks_selected code=1
+2026-12-03T23:31:18Z video audio_muted code=0
+2026-12-03T23:31:18Z video audio_decoded_rate code=48000
+2026-12-03T23:31:18Z video audio_device_rate code=48000
+2026-12-03T23:31:18Z video playback_started
+2026-12-03T23:31:18Z video audio_output_sdl
+2026-12-03T23:31:18Z video audio_output_rate code=48000
+2026-12-03T23:31:18Z video audio_source_rate code=48000
+2026-12-03T23:31:18Z video_perf renderer_deko3d
+2026-12-03T23:31:18Z video_perf direct_play
+2026-12-03T23:31:18Z video_perf render_width code=1280
+2026-12-03T23:31:18Z video_perf render_height code=720
+2026-12-03T23:31:18Z video_perf source_width code=704
+2026-12-03T23:31:18Z video_perf source_height code=396
+2026-12-03T23:31:18Z video_perf codec_h264
+2026-12-03T23:31:18Z video_perf hwdec_nvtegra
+2026-12-03T23:31:18Z video_perf first_frame_ms code=1352
+2026-12-03T23:31:19Z video external_subtitle_loaded
+2026-12-03T23:31:19Z video_perf window_ms code=594
+2026-12-03T23:31:19Z video_perf frames code=7
+2026-12-03T23:31:19Z video_perf deko_render_avg_us code=2033
+2026-12-03T23:31:19Z video_perf deko_reuse_wait_avg_us code=2
+2026-12-03T23:31:19Z video_perf deko_import_avg_us code=1563
+2026-12-03T23:31:19Z video_perf deko_submit_avg_us code=283
+2026-12-03T23:31:19Z video_perf deko_mapping_creates code=8
+2026-12-03T23:31:19Z video_perf deko_mapping_hits code=3
+2026-12-03T23:31:19Z video_perf decoder_drops_total code=0
+2026-12-03T23:31:19Z video_perf renderer_drops_total code=5
+2026-12-03T23:31:19Z video_perf stream_fps_milli code=24000
+2026-12-03T23:31:19Z video_perf cache_ms code=1003
+2026-12-03T23:31:19Z video_perf av_sync_ms code=1
+2026-12-03T23:31:19Z video_perf buffering code=0
+2026-12-03T23:31:19Z video_perf paused code=0
+2026-12-03T23:31:19Z video_perf main_cpu_percent code=4
+2026-12-03T23:31:19Z video_perf main_core2_cpu_percent code=0
+2026-12-03T23:31:19Z video stopped

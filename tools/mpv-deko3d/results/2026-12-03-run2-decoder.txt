@@ -1,0 +1,24 @@
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] cplayer: mpv 0.39.0 Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects
+[v] cplayer: FFmpeg version: 7.1
+[v] vd: No hardware decoding requested.

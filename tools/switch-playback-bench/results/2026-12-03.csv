@@ -1,0 +1,17 @@
+case,clip,render_size,requested_hwdec,hwdec,requested_audio,ao,subtitle_selected,frames,vo_drops,decoder_drops,audio_hz,first_ms,elapsed_ms,render_mean_ms,render_max_ms,main_cpu_pct,main_core2_pct,end_reason,mpv_result
+AVC original scaler control,h264-1080p-4m,1280x720,no,no,sdl,sdl,0,180,176,0,48000,372.06,12652.35,65.21,70.59,93.35,0.00,0,0
+AVC 720p 4M,h264-720p-4m,1280x720,no,no,sdl,sdl,0,359,1,0,48000,342.73,12361.69,2.16,2.34,6.57,0.00,0,0
+AVC 1080p 4M,h264-1080p-4m,1280x720,no,no,sdl,sdl,0,359,1,0,48000,366.35,12363.93,18.19,18.81,53.02,0.00,0,0
+AVC 1080p 8M,h264-1080p-8m,1280x720,no,no,sdl,sdl,0,360,0,0,48000,421.59,12463.19,18.25,19.63,52.92,0.00,0,0
+HEVC 1080p 4M,hevc-1080p-4m,1280x720,no,no,sdl,sdl,0,358,2,0,48000,363.01,12377.39,18.22,19.39,52.90,0.00,0,0
+HEVC Main10 1080p 4M,hevc10-1080p-4m,1280x720,no,no,sdl,sdl,0,358,2,0,48000,383.93,12386.13,23.41,23.98,67.86,0.00,0,0
+AVC render 360p,h264-1080p-4m,640x360,no,no,sdl,sdl,0,360,0,0,48000,291.84,12364.57,10.76,11.92,31.59,0.00,0,0
+AVC render 1080p,h264-1080p-4m,1920x1080,no,no,sdl,sdl,0,359,1,0,48000,354.10,12362.16,4.88,5.15,14.48,0.00,0,0
+AVC NVTEGRA,h264-1080p-4m,1280x720,nvtegra-copy,nvtegra-copy,sdl,sdl,0,359,1,0,48000,423.39,12639.80,17.87,18.73,51.08,0.00,0,0
+HEVC NVTEGRA,hevc-1080p-4m,1280x720,nvtegra-copy,nvtegra-copy,sdl,sdl,0,358,2,0,48000,368.88,12560.28,17.98,18.67,51.57,0.00,0,0
+HEVC Main10 NVTEGRA,hevc10-1080p-4m,1280x720,nvtegra-copy,nvtegra-copy,sdl,sdl,0,358,2,0,48000,387.13,12562.33,24.85,25.55,71.17,0.00,0,0
+AVC baseline + local SRT,h264-1080p-4m,1280x720,no,no,sdl,sdl,1,359,1,0,48000,397.11,12363.07,18.88,22.18,55.04,0.00,0,0
+AVC NVTEGRA + local SRT,h264-1080p-4m,1280x720,nvtegra-copy,nvtegra-copy,sdl,sdl,1,359,1,0,48000,409.35,12556.35,18.58,21.84,53.46,0.00,0,0
+AVC video only,h264-1080p-4m,1280x720,no,no,off,-,0,360,0,0,-1,281.99,12263.57,18.24,19.84,53.73,0.00,0,0
+AVC audio only SDL,h264-1080p-4m,0x0,no,-,sdl,sdl,0,0,-1,-1,48000,73.44,11844.50,0.00,0.00,0.16,0.00,0,0
+AVC audio only HOS,h264-1080p-4m,0x0,no,-,hos,hos,0,0,-1,-1,48000,74.10,10856.46,0.00,0.00,0.14,0.00,0,0

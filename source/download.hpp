@@ -34,6 +34,7 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
                      DownloadQuality quality = DownloadQuality::Original);
 DownloadStorage downloadStorage();
 std::vector<DownloadFile> downloadedFiles();
+std::string downloadedPath(const std::string& name);
 void deleteDownload(const std::string& name);
 
 } // namespace jellyfin

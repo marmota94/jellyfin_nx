@@ -1,143 +1,173 @@
 # Jellyfin NX
 
-A Nintendo Switch homebrew starter for a Jellyfin client. The connection screen
-uses [Aurore v1.1.0](https://github.com/JigSawFr/Aurore/releases/tag/v1.1.0),
-with its Cadran theme and deko3d renderer. The server check runs in the background
-through libcurl. Sign in to browse the movies, TV series, and other libraries
-your Jellyfin account can access.
+A Nintendo Switch homebrew Jellyfin client for browsing and playing movies,
+episodes, and music. It uses [Aurore v1.1.0](https://github.com/JigSawFr/Aurore/releases/tag/v1.1.0)
+with Cadran, mpv, NVTEGRA hardware decoding, and deko3d rendering.
+
+## Features
+
+- Zero-copy NVTEGRA/deko3d video, local subtitles, and PQ/HLG HDR-to-SDR conversion.
+- Handheld output and display-aware rendering up to 1920×1080 when docked.
+- Offline downloads with local resume and progress synchronization to the original account.
+- Optional next-episode countdown with Cancel and a viewing-session episode limit.
+- Per-video subtitle delay, chapter selection, seek thumbnails, and intro/credit skipping.
+- Saved servers/accounts, music queues with shuffle/repeat, and Jellyfin phone remote control.
+
+Previews and intro/credit skipping require the corresponding server metadata.
+Native Direct Play supports compatible H.264/HEVC MP4/MKV sources with suitable
+audio; other sources use Jellyfin's server stream. See the
+[feature guide](docs/FEATURES.md) for settings, limits, and verification status.
 
 ## Build
 
-From the repository root, initialize the pinned Aurore submodule.
+Initialize the pinned Aurore submodule:
 
 ```sh
 git submodule update --init
 ```
 
-With CMake and devkitPro's `switch-dev`, `switch-curl`, `switch-zlib`, `switch-sdl2_mixer` and `switch-libmpv`
-installed, build the app and check its NRO and asset headers.
+With CMake, Python 3, devkitPro's `switch-dev`, `switch-curl`, `switch-zlib`,
+`switch-sdl2_mixer`, and `switch-libmpv` installed:
 
 ```sh
-CMAKE_BUILD_PARALLEL_LEVEL=4 make check
+make check
 ```
 
-You can also build in the official devkitPro container.
+Or use the verified devkitPro container:
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -e CMAKE_BUILD_PARALLEL_LEVEL=4 \
-  -v "$PWD:/workspace" -w /workspace devkitpro/devkita64:20260219 make check
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/workspace" -w /workspace \
+  devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 \
+  make check
 ```
 
-The build produces `jellyfin_nx.nro` in the project root with the Aurore
-resources bundled inside it.
+Builds use all CPUs visible to the host/container. Set
+`CMAKE_BUILD_PARALLEL_LEVEL=4` (or another count) to override this. The private
+mpv backend and local SDL audio-driver object check pinned archive/source hashes
+and leave the installed SDK archives unchanged. See the
+[backend build notes](tools/mpv-deko3d/README.md) before changing SDK versions.
+
+The build produces `jellyfin_nx.nro` in the project root, with its resources
+bundled. CMake's packaged output is also in `build/aurore-switch/`.
 
 ## Run on Switch
 
-1. Copy `jellyfin_nx.nro` to `/switch/jellyfin_nx/` on the SD card and launch it
-   from the Homebrew Menu.
-2. Enter your Jellyfin hostname or URL and username. Include a configured base
-   path such as `/jellyfin`. A hostname uses HTTPS automatically. Enter your
-   password with the masked keyboard, then select **Sign in**. Leave the
-   password blank if your Jellyfin account has no password.
-3. Home shows your Jellyfin profile, server, and libraries in the sidebar.
-   Press **Y** to switch between the full sidebar and a compact icon rail.
-   The app remembers your choice. Select **Settings** at the bottom of the
-   sidebar or click both sticks (**L3 + R3**) to open it from the dashboard.
-   Use **Search** to find titles across your libraries. Explore the featured
-   movie carousel, Continue Watching, Next Up, and the latest movies and series.
-4. Open a library to browse posters with **Search**, **Sort by**, and **L/R**
-   page navigation. A show opens with season posters and cast. Open a season to
-   see a list of episode thumbnails and watch status. **B** goes up a level.
-5. Movie and episode details show available ratings, cast, and file specs.
-   Select **Play** for fullscreen playback. Controls hide during playback.
-   Press **X** or tap the video to show them, **A** to play or pause, or **B**
-   to return to details. **ZR** plays the next episode from episode details or
-   the player. Press **L/R** or use the seek icons to jump 5 seconds. The
-   headphones, CC, and sliders icons open Audio, Subtitles, and Bitrate at
-   your current position. Use the timeline for larger jumps. Bitrate offers
-   Auto, Original, and four fixed rates. Original tries Direct Play for
-   compatible files and uses the server stream when necessary. Direct Play
-   supports in-place seeking and track changes when those tracks are available.
-   Text subtitles render in the player using the size and background selected
-   in Player settings. Image-based tracks can play when available to the local
-   decoder.
-   Playback progress is saved to Jellyfin for Continue Watching.
-   Use the watch and favorite actions to update Jellyfin. When Jellyfin provides
-   a remote trailer, **Trailer** shows a QR code to open it on a phone.
-6. Select **Download** for the original video or a Jellyfin transcode capped at
-   1080p or 720p. Files are saved to `/switch/jellyfin_nx/downloads/`. The
-   **Downloads** settings panel shows SD usage and can delete selected files.
-   A track's **Play** button opens the music
-   player with cover art, a waveform, and synced lyrics when Jellyfin provides
-   them from an LRC file. The player buffers up to 24 MiB of 48 kHz MP3 per
-   track and uses the original audio when it fits that format.
-7. Open **Settings** to choose Classic, Cinematic, Spotlight, or Poster Gallery,
-   show or hide sections, adjust shelf sizes, change the title bar, theme, and
-   background, or enable the poster screensaver. **Player** saves default
-   bitrate, audio and subtitle languages, and the subtitle style preview.
-   Changes to bitrate or track language during playback carry into the next
-   episode.
-   Press **+** to exit.
+1. Copy `jellyfin_nx.nro` to `/switch/jellyfin_nx/` and launch it from hbmenu in
+   **application mode**.
+2. Enter your Jellyfin URL, including any configured base path such as
+   `/jellyfin`, and sign in. Hostnames default to HTTPS. Check connection also
+   accepts local HTTP, but sign-in and playback require HTTPS.
+3. Browse libraries, Search, Continue Watching, Next Up, and latest items.
+   **Y** changes the dashboard sidebar; **L3 + R3** opens Settings from Home.
+   Library pages support Search, Sort by, and **L/R** pagination. **B** goes back.
+4. Open a movie or episode and select **Play**. Controls hide during playback;
+   press **X** or tap the picture to show them. **A** plays/pauses; **L/R** seeks
+   five seconds; the timeline handles larger jumps. **ZR** selects the next
+   episode when available. Audio, CC, and Bitrate menus retain your position.
+   The clock control adjusts subtitle delay; positive values display captions
+   later. Chapter and skip controls use metadata supplied by the server.
+5. Download originals or server transcodes capped at 1080p/720p to
+   `/switch/jellyfin_nx/downloads/`. **Settings → Downloads** shows SD usage,
+   plays completed files, and deletes selected downloads. **Offline library**
+   is also available from login. Local resume works without a connection;
+   pending progress is synchronized to the matching server/account later.
+6. Music supports cover art, a waveform, and synced LRC lyrics when available.
+   Album/playlist queues hold up to 512 tracks, with Previous/Next, Shuffle,
+   and Repeat Off/All/One. Playlist order and repeated entries are preserved.
+   Each track buffers at most 24 MiB of compatible 48 kHz MP3; originals are
+   used when suitable, otherwise Jellyfin transcodes the audio.
+7. **Settings → Player** controls bitrate, languages, subtitle style, next-episode
+   autoplay, episode limits, and phone remote control. Once enabled, select
+   Jellyfin NX as a playback device from another Jellyfin client.
+   **Settings → Account** adds or switches saved servers/accounts.
+   Appearance, dashboard, library, and update settings are available separately.
+8. Press **+** to exit.
 
-**Check connection** uses the public Jellyfin endpoint and accepts local HTTP.
-Sign-in uses HTTPS. The app saves the server, account name, and Jellyfin session
-token to `/switch/jellyfin_nx/session.json` on the SD card. It restores the
-session when relaunched. The password is never saved. Keep the session file
-private since it grants access to your Jellyfin account. Signing out removes
-the file and asks Jellyfin to revoke the token.
+Playback progress, watched state, and favorites integrate with Jellyfin.
+Session/state files in `/switch/jellyfin_nx/` contain account tokens; keep them
+private. Passwords are never saved. Sign out removes the active saved account
+and asks the server to revoke its token. Other saved accounts remain available.
 
-### Troubleshooting
+## Diagnostics and verification
 
-On Switch, Jellyfin NX writes to `/switch/jellyfin_nx/jellyfin-nx.log` on the SD
-card. It records startup, navigation, network failures, and playback changes
-with UTC timestamps and diagnostic codes. It keeps the current log and one
-previous log, each capped at 256 KiB. After reproducing a problem, copy the
-log from the SD card or retrieve it over FTP. The log omits credentials,
-server URLs, account names, and media titles.
+The app writes `jellyfin-nx.log` and one previous log under
+`/switch/jellyfin_nx/`, each capped at 256 KiB. Logs contain UTC timestamps,
+fixed diagnostic events, and numeric codes, without credentials, server URLs,
+account names, or media titles. Retrieve them over FTP after reproducing a bug.
+HTTPS verifies certificates and hostnames; ISRG Root X1/X2 are bundled for Switch
+firmware whose trust store lacks them.
 
-HTTPS verifies the certificate and hostname. The NRO includes the
-[Let's Encrypt ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/)
-for Switch firmware whose trust store lacks them.
+Use **Y** in the player to inspect playback state. `video_perf` log windows
+record frame counts, decoder/renderer drops, source/output size, decoder,
+bitrate, buffering, and A/V sync where available. `deko_render_avg_us` measures
+CPU preparation/submission and frame-slot reuse waits; it is not complete GPU
+execution time. Native NVTEGRA input is shared directly; software decoding uses
+YUV uploads. Desktop playback retains software rendering.
 
-### Switch playback tests
+### Hardware results
 
-Use the [standalone Switch playback benchmark](tools/switch-playback-bench/)
-to compare codec, source bitrate, and software render size with generated
-clips on the console. It keeps network and Jellyfin out of the measurement.
-In Jellyfin NX, use **Y** during playback to check whether the same scene is
-playing directly or through a server stream, and collect the app log to
-compare playback performance and audio state.
+- The spatial-color correction passed **147 Switch probe checks**, including
+  48 independent spatial chroma checks, SDR/HDR conversion, subtitle pixels,
+  native/copy-back comparisons, offline resume, and ten playback cases.
+  The earlier flat-color tests missed collapsed chroma axes; the
+  [before/after evidence](tools/mpv-deko3d/results/2026-12-04-chroma/README.md)
+  records the reproduced defect and fix.
+- Two actual Jellyfin Direct Play runs exercised remote play, pause/resume,
+  forward/backward seeking, subtitle changes, and stop.
+- Physical dock/undock, some new UI flows, and disconnected-to-reconnected
+  offline sync remain manual device checks. The [feature guide](docs/FEATURES.md)
+  separates these from automated results.
 
-Search the log for `video_perf`. Each 10-second window includes the number
-of frames rendered, average software render and texture-upload time in
-microseconds, and cumulative decoder and renderer drops when available.
-The log also records source and output sizes, active hardware decoder, bitrate,
-buffering, and A/V sync where mpv exposes them. On Switch, the main-thread
-CPU counters include its time on core #2, the third core. They measure this
-thread's contribution, while a system overlay measures total core load.
+**Repeated audio-track changes are still under investigation.** The uploaded
+audio candidate fixes confirmed SDL buffer-state hangs, error/shutdown handling,
+and invalid indexing. Nine driver state tests and 100 allocation-lifetime cycles
+pass on the host. A separate Switch baseline passed twelve AC3 track-change
+reloads with nonzero PCM, but did not reproduce the reported loss on the affected
+video. The candidate is not yet a verified fix for that report.
+
+The `jellyfin_audio_switch_probe_package` diagnostic compares retained versus
+recreated audio output and records decoder state, audio clocks, and PCM activity.
+The [GPU probe](tools/mpv-deko3d/README.md) and
+[standalone playback benchmark](tools/switch-playback-bench/README.md) document
+fixture generation, targets, and result interpretation. Device runs share one
+Switch and are sequential; independent host work can run in parallel.
+
+### Host tests
+
+Use a C++23 compiler, OpenSSL, pkg-config, libcurl and nlohmann-json development
+headers. Driver tests also need the pinned SDK headers/source preparation.
+
+```sh
+python3 tests/test_jellyfin.py
+python3 tests/test_client_state.py
+python3 tests/test_music_queue.py
+python3 tests/test_autoplay.py
+python3 tests/test_remote_control.py
+python3 tests/test_playback_lifetimes.py
+python3 tests/test_sdl_audio_lifetime.py
+python3 tests/test_sdl_audio_playback.py
+```
+
+The HTTPS integration test covers sessions, libraries, metadata, ordered playlist
+entries, downloads, offline reports, and sign-out. Driver tests use ASan/UBSan
+hardware fakes: they establish state/lifetime behavior, not audible Switch output.
 
 ## GitHub Releases
 
-The **Updates** panel can check for a stable release and install its verified
-`jellyfin_nx.nro` asset. The app must be launched from
-`/switch/jellyfin_nx/jellyfin_nx.nro`. Private releases require a GitHub
-fine-grained token with Contents read access to this repository. Enter it in
-Updates or provide `JELLYFIN_NX_GITHUB_TOKEN` at launch for authenticated
-startup checks. The token stays in memory.
+**Settings → Updates** checks stable releases and can install a verified
+`jellyfin_nx.nro` asset when launched from `/switch/jellyfin_nx/jellyfin_nx.nro`.
+Private releases need a fine-grained GitHub token with Contents read access;
+enter it in Updates or supply `JELLYFIN_NX_GITHUB_TOKEN`. It remains in memory.
 
-Build a release with CMake's `-DJELLYFIN_NX_BUILD_VERSION=X.Y.Z`, publish it
-under `vX.Y.Z`, and attach the built NRO under the exact name `jellyfin_nx.nro`.
+Build releases with `-DJELLYFIN_NX_BUILD_VERSION=X.Y.Z`, publish under `vX.Y.Z`,
+and attach the NRO as `jellyfin_nx.nro`. Pushing a source commit does not publish
+a release asset.
 
-## Host integration test
+## License
 
-Run `python3 tests/test_jellyfin.py` with a C++23 compiler, OpenSSL, pkg-config,
-and libcurl development headers. It starts a local mock server over HTTPS and
-checks sign-in, saved sessions, library browsing, search, posters, pagination,
-media metadata, music requests, original downloads, and sign-out.
+GPL-3.0-or-later. Aurore and its bundled assets retain their respective licenses
+in the submodule.
 
-Jellyfin NX is licensed under GPL-3.0-or-later because it uses Aurore's Cadran
-UI. Aurore and its bundled assets retain their respective licenses in the
-submodule.
-
-- [Switch homebrew development setup](https://switchbrew.org/wiki/Setting_up_Development_Environment)
+- [Switch development setup](https://switchbrew.org/wiki/Setting_up_Development_Environment)
 - [Jellyfin networking and base URL](https://jellyfin.org/docs/general/networking/)

@@ -242,5 +242,8 @@
   "video_codec": "Códec de video",
   "view_details": "Ver detalles",
   "watch_progress": "{}% visto",
-  "watched": "Visto"
+  "watched": "Visto",
+  "offline_library": "Biblioteca sin conexion",
+  "add_account": "Agregar servidor o cuenta",
+  "phone_remote": "Permitir control desde el telefono"
 }

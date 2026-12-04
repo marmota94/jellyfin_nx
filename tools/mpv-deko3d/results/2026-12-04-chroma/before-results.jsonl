@@ -1,0 +1,18 @@
+{"applet_type": 0, "event": "start"}
+{"event": "spatial_pixel", "expected": [44, 166, 29], "format": 0, "pass": true, "rgb": [44, 166, 29], "x": 16, "y": 16}
+{"event": "spatial_pixel", "expected": [44, 146, 232], "format": 0, "pass": true, "rgb": [44, 146, 232], "x": 48, "y": 16}
+{"event": "spatial_pixel", "expected": [216, 115, 29], "format": 0, "pass": false, "rgb": [44, 166, 29], "x": 16, "y": 48}
+{"event": "spatial_pixel", "expected": [216, 95, 232], "format": 0, "pass": false, "rgb": [44, 146, 232], "x": 48, "y": 48}
+{"event": "spatial_pixel", "expected": [44, 166, 29], "format": 1, "pass": true, "rgb": [44, 166, 29], "x": 16, "y": 16}
+{"event": "spatial_pixel", "expected": [44, 146, 232], "format": 1, "pass": false, "rgb": [44, 166, 29], "x": 48, "y": 16}
+{"event": "spatial_pixel", "expected": [216, 115, 29], "format": 1, "pass": true, "rgb": [216, 115, 29], "x": 16, "y": 48}
+{"event": "spatial_pixel", "expected": [216, 95, 232], "format": 1, "pass": false, "rgb": [216, 115, 29], "x": 48, "y": 48}
+{"event": "spatial_pixel", "expected": [44, 166, 29], "format": 2, "pass": true, "rgb": [44, 166, 29], "x": 16, "y": 16}
+{"event": "spatial_pixel", "expected": [44, 146, 232], "format": 2, "pass": true, "rgb": [44, 146, 232], "x": 48, "y": 16}
+{"event": "spatial_pixel", "expected": [216, 115, 29], "format": 2, "pass": false, "rgb": [44, 166, 29], "x": 16, "y": 48}
+{"event": "spatial_pixel", "expected": [216, 95, 232], "format": 2, "pass": false, "rgb": [44, 146, 232], "x": 48, "y": 48}
+{"event": "spatial_pixel", "expected": [44, 166, 29], "format": 3, "pass": true, "rgb": [44, 166, 29], "x": 16, "y": 16}
+{"event": "spatial_pixel", "expected": [44, 146, 232], "format": 3, "pass": false, "rgb": [44, 166, 29], "x": 48, "y": 16}
+{"event": "spatial_pixel", "expected": [216, 115, 29], "format": 3, "pass": true, "rgb": [216, 115, 29], "x": 16, "y": 48}
+{"event": "spatial_pixel", "expected": [216, 95, 232], "format": 3, "pass": false, "rgb": [216, 115, 29], "x": 48, "y": 48}
+{"event": "complete", "failed": 8, "pass": false}

@@ -1,0 +1,10 @@
+Allocation trace against tested-trace-probe.elf; table overflow = 0.
+Runtime anchor jf_memory_trace_report = 22857637232; ELF symbol = 0xfdd70.
+Relocation base = 0x5525c0000.
+Caller 22874200020: SWITCHAUDIO_OpenDevice, SDL_switchaudio.c:91.
+  294912 requested bytes in 9 surviving blocks (32768 bytes/open).
+Caller 22874200136: SWITCHAUDIO_OpenDevice, SDL_switchaudio.c:97.
+  147456 requested bytes in 9 surviving blocks (16384 bytes/open).
+Resolved using aarch64-none-elf-addr2line against the exact saved ELF.
+Source: devkitPro/pacman-packages switch/SDL2/SDL2-2.28.5.patch
+SHA-256: eb2da665a014dc540ad3dfeb62b3f7c5e15ae090ebdd631fe8b78c1f272c7aa0

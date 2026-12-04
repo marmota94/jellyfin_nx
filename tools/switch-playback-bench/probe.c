@@ -7,6 +7,9 @@
 #include <switch.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
+#include <libavutil/hwcontext.h>
+
+static FILE *diagnostic;
 
 typedef struct {
     const char *label;
@@ -15,24 +18,26 @@ typedef struct {
     const char *hwdec;
     const char *audio;
     bool subtitles;
+    bool reference;
 } Case;
 
 static const Case cases[] = {
-    {"AVC 720p 4M", "h264-720p-4m", 1280, 720, "no", "sdl", false},
-    {"AVC 1080p 4M", "h264-1080p-4m", 1280, 720, "no", "sdl", false},
-    {"AVC 1080p 8M", "h264-1080p-8m", 1280, 720, "no", "sdl", false},
-    {"HEVC 1080p 4M", "hevc-1080p-4m", 1280, 720, "no", "sdl", false},
-    {"HEVC Main10 1080p 4M", "hevc10-1080p-4m", 1280, 720, "no", "sdl", false},
-    {"AVC render 360p", "h264-1080p-4m", 640, 360, "no", "sdl", false},
-    {"AVC render 1080p", "h264-1080p-4m", 1920, 1080, "no", "sdl", false},
-    {"AVC NVTEGRA", "h264-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", false},
-    {"HEVC NVTEGRA", "hevc-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", false},
-    {"HEVC Main10 NVTEGRA", "hevc10-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", false},
-    {"AVC baseline + local SRT", "h264-1080p-4m", 1280, 720, "no", "sdl", true},
-    {"AVC NVTEGRA + local SRT", "h264-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", true},
-    {"AVC video only", "h264-1080p-4m", 1280, 720, "no", "off", false},
-    {"AVC audio only SDL", "h264-1080p-4m", 0, 0, "no", "sdl", false},
-    {"AVC audio only HOS", "h264-1080p-4m", 0, 0, "no", "hos", false},
+    {"AVC original scaler control", "h264-1080p-4m", 1280, 720, "no", "sdl", false, true},
+    {"AVC 720p 4M", "h264-720p-4m", 1280, 720, "no", "sdl", false, false},
+    {"AVC 1080p 4M", "h264-1080p-4m", 1280, 720, "no", "sdl", false, false},
+    {"AVC 1080p 8M", "h264-1080p-8m", 1280, 720, "no", "sdl", false, false},
+    {"HEVC 1080p 4M", "hevc-1080p-4m", 1280, 720, "no", "sdl", false, false},
+    {"HEVC Main10 1080p 4M", "hevc10-1080p-4m", 1280, 720, "no", "sdl", false, false},
+    {"AVC render 360p", "h264-1080p-4m", 640, 360, "no", "sdl", false, false},
+    {"AVC render 1080p", "h264-1080p-4m", 1920, 1080, "no", "sdl", false, false},
+    {"AVC NVTEGRA", "h264-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", false, false},
+    {"HEVC NVTEGRA", "hevc-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", false, false},
+    {"HEVC Main10 NVTEGRA", "hevc10-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", false, false},
+    {"AVC baseline + local SRT", "h264-1080p-4m", 1280, 720, "no", "sdl", true, false},
+    {"AVC NVTEGRA + local SRT", "h264-1080p-4m", 1280, 720, "nvtegra-copy", "sdl", true, false},
+    {"AVC video only", "h264-1080p-4m", 1280, 720, "no", "off", false, false},
+    {"AVC audio only SDL", "h264-1080p-4m", 0, 0, "no", "sdl", false, false},
+    {"AVC audio only HOS", "h264-1080p-4m", 0, 0, "no", "hos", false, false},
 };
 
 static uint64_t nanotime(void)
@@ -68,6 +73,11 @@ static void play(const Case *test, FILE *csv)
     char *hwdec = NULL, *ao = NULL;
     if (!mpv || (video && !pixels))
         goto done;
+    if (diagnostic) {
+        fprintf(diagnostic, "\nCASE %s\n", test->label);
+        fflush(diagnostic);
+        mpv_request_log_messages(mpv, "v");
+    }
 
     const char *options[][2] = {
         {"config", "no"}, {"terminal", "no"}, {"vo", "libmpv"},
@@ -80,6 +90,11 @@ static void play(const Case *test, FILE *csv)
     for (size_t index = 0; index < sizeof(options) / sizeof(options[0]); ++index) {
         result = mpv_set_option_string(mpv, options[index][0], options[index][1]);
         if (result < 0)
+            goto done;
+    }
+    if (!test->reference) {
+        if ((result = mpv_set_option_string(mpv, "sws-scaler", "bilinear")) < 0 ||
+            (result = mpv_set_option_string(mpv, "sws-fast", "yes")) < 0)
             goto done;
     }
     if ((result = mpv_initialize(mpv)) < 0)
@@ -107,6 +122,11 @@ static void play(const Case *test, FILE *csv)
     while (appletMainLoop() && nanotime() - began < UINT64_C(30000000000)) {
         const mpv_event *event;
         while ((event = mpv_wait_event(mpv, 0))->event_id != MPV_EVENT_NONE) {
+            if (diagnostic && event->event_id == MPV_EVENT_LOG_MESSAGE) {
+                const mpv_event_log_message *message = event->data;
+                fprintf(diagnostic, "[%s] %s: %s", message->level, message->prefix, message->text);
+                fflush(diagnostic);
+            }
             if (event->event_id == MPV_EVENT_END_FILE) {
                 const mpv_event_end_file *end = event->data;
                 result = end->error;
@@ -143,8 +163,15 @@ static void play(const Case *test, FILE *csv)
             mpv_get_property(mpv, "frame-drop-count", MPV_FORMAT_INT64, &dropped);
             mpv_get_property(mpv, "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoder_drops);
             if (frames >= 2) {
-                mpv_free(hwdec);
-                hwdec = mpv_get_property_string(mpv, "hwdec-current");
+                // Properties can disappear as EOF unloads the decoder. Retain
+                // the last valid observation instead of replacing it with '-'.
+                char *current = mpv_get_property_string(mpv, "hwdec-current");
+                if (current && current[0]) {
+                    mpv_free(hwdec);
+                    hwdec = current;
+                } else {
+                    mpv_free(current);
+                }
             }
             if (audio && !ao)
                 ao = mpv_get_property_string(mpv, "current-ao");
@@ -186,6 +213,14 @@ int main(void)
 {
     consoleInit(NULL);
     if (R_SUCCEEDED(romfsInit())) {
+        diagnostic = fopen("sdmc:/switch/jellyfin_nx_playback_bench.log", "w");
+        if (diagnostic) {
+            fprintf(diagnostic, "applet_type=%d\n", appletGetAppletType());
+            enum AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
+            while ((type = av_hwdevice_iterate_types(type)) != AV_HWDEVICE_TYPE_NONE)
+                fprintf(diagnostic, "hwdevice=%s\n", av_hwdevice_get_type_name(type));
+            fflush(diagnostic);
+        }
         FILE *csv = fopen("sdmc:/switch/jellyfin_nx_playback_bench.csv", "w");
         if (csv)
             fputs("case,clip,render_size,requested_hwdec,hwdec,requested_audio,ao,"
@@ -202,6 +237,8 @@ int main(void)
             fclose(csv);
             puts("CSV: /switch/jellyfin_nx_playback_bench.csv");
         }
+        if (diagnostic)
+            fclose(diagnostic);
         romfsExit();
     } else {
         puts("Could not mount benchmark media.");

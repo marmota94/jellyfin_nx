@@ -1,0 +1,36 @@
+applet_type=0
+hwdevice=nvtegra
+CASE AVC original scaler control
+[v] ffmpeg: swscaler: Lanczos scaler, from yuv420p to rgba using C
+CASE AVC 720p 4M
+[v] ffmpeg: swscaler: using unscaled yuv420p -> rgba special converter
+CASE AVC 1080p 4M
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p to rgba using C
+CASE AVC 1080p 8M
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p to rgba using C
+CASE HEVC 1080p 4M
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p to rgba using C
+CASE HEVC Main10 1080p 4M
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p10le to rgba using C
+CASE AVC render 360p
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p to rgba using C
+CASE AVC render 1080p
+[v] ffmpeg: swscaler: using unscaled yuv420p -> rgba special converter
+CASE AVC NVTEGRA
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] ffmpeg: swscaler: bilinear scaler, from nv12 to rgba using C
+CASE HEVC NVTEGRA
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] ffmpeg: swscaler: bilinear scaler, from nv12 to rgba using C
+CASE HEVC Main10 NVTEGRA
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] ffmpeg: swscaler: bilinear scaler, from p010le to rgba using C
+CASE AVC baseline + local SRT
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p to rgba using C
+CASE AVC NVTEGRA + local SRT
+[info] vd: Using hardware decoding (nvtegra-copy).
+[v] ffmpeg: swscaler: bilinear scaler, from nv12 to rgba using C
+CASE AVC video only
+[v] ffmpeg: swscaler: bilinear scaler, from yuv420p to rgba using C
+CASE AVC audio only SDL
+CASE AVC audio only HOS

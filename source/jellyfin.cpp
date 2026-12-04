@@ -314,6 +314,16 @@ int getNumber(const Json& object, const char* key)
            *field >= 0 && *field <= 1000000000 ? field->get<int>() : 0;
 }
 
+bool validTrickplay(const Trickplay& value)
+{
+    // Bounds apply to the decoded sprite sheet as well as its compressed body.
+    return safeId(value.mediaSourceId) && value.width > 0 && value.width <= 320 &&
+        value.height > 0 && value.height <= 180 && value.tileWidth > 0 && value.tileWidth <= 20 &&
+        value.tileHeight > 0 && value.tileHeight <= 20 && value.width * value.tileWidth <= 4096 &&
+        value.height * value.tileHeight <= 4096 && value.thumbnailCount > 0 &&
+        value.thumbnailCount <= 1'000'000 && value.intervalMs > 0 && value.intervalMs <= 600'000;
+}
+
 double getTicks(const Json& object, const char* key)
 {
     const auto field = object.find(key);
@@ -735,6 +745,19 @@ Page searchAll(const Session& session, int start, int limit, const std::string& 
     return search.empty() ? Page{} : itemsPage(session, {}, start, limit, search, sort);
 }
 
+Page playlistTracks(const Session& session, const std::string& id, int start, int limit)
+{
+    if (!safeItemId(id) || !safeItemId(session.userId) || start < 0 || start > 1'000'000 ||
+        limit < 1 || limit > 100)
+        throw Error("Invalid Jellyfin playlist request.");
+    auto page = readPage(request(session, "/Playlists/" + id + "/Items?UserId=" + session.userId +
+        "&StartIndex=" + std::to_string(start) + "&Limit=" + std::to_string(limit) +
+        "&Fields=Overview&EnableUserData=true"));
+    for (std::size_t i = 0; i < page.items.size(); ++i)
+        page.items[i].queuePosition = start + static_cast<int>(i);
+    return page;
+}
+
 std::optional<Item> nextEpisode(const Session& session, const Item& current,
                                 const std::atomic<bool>* cancelled)
 {
@@ -771,6 +794,111 @@ std::optional<Item> nextEpisode(const Session& session, const Item& current,
         if (page.items.size() < limit || start + limit >= page.total)
             return std::nullopt;
     }
+}
+
+Item itemById(const Session& session, const std::string& id, const std::atomic<bool>* cancelled)
+{
+    if (!safeItemId(id) || !safeItemId(session.userId))
+        throw Error("Invalid Jellyfin item or user ID.");
+    const auto document = request(session, "/Items/" + id + "?UserId=" + session.userId,
+                                  nullptr, false, cancelled);
+    auto items = readItems(Json::array({document}));
+    const auto canonical = [](std::string value) {
+        std::erase(value, '-');
+        for (auto& c : value)
+            if (c >= 'A' && c <= 'F') c += 'a' - 'A';
+        return value;
+    };
+    if (items.size() != 1 || canonical(items.front().id) != canonical(id))
+        throw Error("Jellyfin returned an invalid item.");
+    return std::move(items.front());
+}
+
+std::vector<MediaSegment> mediaSegments(const Session& session, const Item& item,
+                                      const std::atomic<bool>* cancelled)
+{
+    if (!safeItemId(item.id))
+        throw Error("Invalid Jellyfin item ID.");
+    Json document;
+    try {
+        document = request(session, "/MediaSegments/" + item.id, nullptr, false, cancelled);
+    } catch (const Error& error) {
+        if (error.status == 404)
+            return {};
+        throw;
+    }
+    std::vector<MediaSegment> result;
+    const auto entries = document.find("Items");
+    if (entries == document.end() || !entries->is_array())
+        return result;
+    for (const auto& entry : *entries) {
+        if (!entry.is_object() || result.size() >= 256)
+            continue;
+        const auto start = getUnsigned(entry, "StartTicks");
+        const auto end = getUnsigned(entry, "EndTicks");
+        auto type = getText(entry, "Type");
+        if (!start || !end || *end <= *start || *end > 30ULL * 24 * 3600 * TicksPerSecond ||
+            (type != "Intro" && type != "Outro" && type != "Recap" &&
+             type != "Preview" && type != "Commercial"))
+            continue;
+        auto id = getText(entry, "Id");
+        if (!safeItemId(id))
+            continue;
+        result.push_back({std::move(id), std::move(type),
+            static_cast<double>(*start) / TicksPerSecond, static_cast<double>(*end) / TicksPerSecond});
+    }
+    std::ranges::stable_sort(result, {}, &MediaSegment::startSeconds);
+    return result;
+}
+
+std::string chapterImage(const Session& session, const Item& item, const Chapter& chapter,
+                         const std::atomic<bool>* cancelled)
+{
+    if (!safeItemId(item.id) || chapter.index < 0 || chapter.index >= 4096 || !safeId(chapter.imageTag))
+        return {};
+    try {
+        return transfer(session, "/Items/" + item.id + "/Images/Chapter/" + std::to_string(chapter.index) +
+            "?tag=" + chapter.imageTag + "&maxWidth=320&maxHeight=180&quality=80&format=Jpg",
+            nullptr, "Accept: image/jpeg, image/png", 256 * 1024, cancelled);
+    } catch (const Error& error) {
+        if (error.status == 404)
+            return {};
+        throw;
+    }
+}
+
+std::string trickplayImage(const Session& session, const Item& item, const Trickplay& trickplay,
+                          int page, const std::atomic<bool>* cancelled)
+{
+    if (!safeItemId(item.id) || !validTrickplay(trickplay) || page < 0)
+        return {};
+    const int perPage = trickplay.tileWidth * trickplay.tileHeight;
+    if (page >= (trickplay.thumbnailCount + perPage - 1) / perPage)
+        return {};
+    try {
+        // Reconstruct the endpoint from validated IDs and dimensions; metadata
+        // cannot provide arbitrary download URLs or request headers.
+        return transfer(session, "/Videos/" + item.id + "/Trickplay/" + std::to_string(trickplay.width) +
+            "/" + std::to_string(page) + ".jpg?mediaSourceId=" + trickplay.mediaSourceId,
+            nullptr, "Accept: image/jpeg", 4 * 1024 * 1024, cancelled);
+    } catch (const Error& error) {
+        if (error.status == 404)
+            return {};
+        throw;
+    }
+}
+
+void syncOfflineProgress(const Session& session, const Item& item, double seconds, bool played)
+{
+    if (!safeItemId(item.id) || !safeItemId(session.userId) || !std::isfinite(seconds) ||
+        seconds < 0 || seconds >= std::numeric_limits<std::int64_t>::max() / TicksPerSecond)
+        throw Error("Invalid offline playback progress.");
+    const auto body = Json{{"ItemId", item.id}, {"PositionTicks", std::llround(seconds * TicksPerSecond)},
+        {"Failed", false}}.dump();
+    // Actual completed offline playback: no fabricated playback-start session.
+    transfer(session, "/Sessions/Playing/Stopped", &body, "Accept: application/json", MaxResponse);
+    if (played)
+        setPlayed(session, item, true);
 }
 
 MediaDetails mediaDetails(const Session& session, const Item& item, const std::atomic<bool>* cancelled)
@@ -824,6 +952,44 @@ MediaDetails mediaDetails(const Session& session, const Item& item, const std::a
         const auto minutes = *ticks / ticksPerMinute + (*ticks % ticksPerMinute >= ticksPerMinute / 2);
         if (minutes <= std::numeric_limits<int>::max())
             result.runtimeMinutes = static_cast<int>(std::max<std::uint64_t>(1, minutes));
+    }
+
+    if (const auto chapters = document.find("Chapters"); chapters != document.end() && chapters->is_array()) {
+        for (std::size_t i = 0; i < std::min<std::size_t>(chapters->size(), 4096); ++i) {
+            const auto& entry = (*chapters)[i];
+            if (!entry.is_object())
+                continue;
+            const auto ticks = getUnsigned(entry, "StartPositionTicks");
+            if (!ticks || *ticks > 30ULL * 24 * 3600 * TicksPerSecond)
+                continue;
+            const double seconds = static_cast<double>(*ticks) / TicksPerSecond;
+            if ((result.runtimeSeconds > 0 && seconds >= result.runtimeSeconds) ||
+                (!result.chapters.empty() && seconds < result.chapters.back().startSeconds))
+                continue;
+            auto name = getText(entry, "Name");
+            if (name.empty())
+                name = "Chapter " + std::to_string(i + 1);
+            auto tag = getText(entry, "ImageTag");
+            if (!safeId(tag))
+                tag.clear();
+            result.chapters.push_back({static_cast<int>(i), std::move(name), std::move(tag), seconds});
+        }
+    }
+
+    if (const auto sources = document.find("Trickplay"); sources != document.end() && sources->is_object()) {
+        for (auto source = sources->begin(); source != sources->end() && result.trickplay.size() < 64; ++source) {
+            if (!safeId(source.key()) || !source->is_object())
+                continue;
+            for (auto size = source->begin(); size != source->end() && result.trickplay.size() < 64; ++size) {
+                if (!size->is_object())
+                    continue;
+                Trickplay value{source.key(), getNumber(*size, "Width"), getNumber(*size, "Height"),
+                    getNumber(*size, "TileWidth"), getNumber(*size, "TileHeight"),
+                    getNumber(*size, "ThumbnailCount"), getNumber(*size, "Interval")};
+                if (validTrickplay(value) && size.key() == std::to_string(value.width))
+                    result.trickplay.push_back(std::move(value));
+            }
+        }
     }
 
     if (const auto people = document.find("People"); people != document.end() && people->is_array()) {
@@ -983,20 +1149,20 @@ VideoSource negotiateVideoSource(const Session& session, const Item& item, const
     auto fallback = videoSource(session, item, version, audio, subtitles, options);
     if (!version || options.videoBitrate != VideoBitrateOriginal ||
         (version->container != "mp4" && version->container != "mkv") ||
-        version->videoCodec != "h264" || version->width <= 0 || version->width > 1920 ||
+        (version->videoCodec != "h264" && version->videoCodec != "hevc") || version->width <= 0 || version->width > 1920 ||
         version->height <= 0 || version->height > 1080 ||
         std::ranges::none_of(version->audio, [](const MediaTrack& track) {
             return track.codec == "aac" && track.channels > 0 && track.channels <= 2;
         }))
         return fallback;
 
-    // shortcut: only negotiate H.264/AAC on Original until the Switch has been profiled with more codecs.
+    // Native H.264 and HEVC, including Main10, share the NVTEGRA render path.
     Json payload{{"MediaSourceId", fallback.mediaSourceId}, {"EnableDirectPlay", true},
         {"EnableDirectStream", false}, {"EnableTranscoding", false}, {"MaxAudioChannels", 2},
         {"StartTimeTicks", std::llround(options.startSeconds * TicksPerSecond)},
         {"DeviceProfile", {{"MaxStreamingBitrate", VideoBitrateDefault}, {"MaxStaticBitrate", VideoBitrateDefault},
             {"DirectPlayProfiles", Json::array({
-            {{"Type", "Video"}, {"Container", version->container}, {"VideoCodec", "h264"}, {"AudioCodec", "aac"}}})},
+            {{"Type", "Video"}, {"Container", version->container}, {"VideoCodec", version->videoCodec}, {"AudioCodec", "aac"}}})},
             {"SubtitleProfiles", Json::array({
                 {{"Format", "mov_text"}, {"Method", "Embed"}},
                 {{"Format", "subrip"}, {"Method", "Embed"}},

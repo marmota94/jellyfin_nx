@@ -32,6 +32,8 @@
 #include "poster_gallery.hpp"
 #include "preferences.hpp"
 #include "download.hpp"
+#include "client_state.hpp"
+#include "remote_control.hpp"
 #include "update.hpp"
 
 namespace {
@@ -124,7 +126,7 @@ bool isVideo(const jellyfin::Item& item)
 constexpr std::array languageCodes{"auto", "en-US", "es-419"};
 
 enum class Screen { Login, Home, Browse, Details, Video, Music, Settings, About, Saver };
-enum class Operation { Check, SignIn, Libraries, Browse, Details, ItemAction, ThemeSong, RemoveDownloads, CheckUpdate, StageUpdate, SignOut, PrepareVideo };
+enum class Operation { Check, SignIn, Libraries, Browse, Details, ItemAction, ThemeSong, RemoveDownloads, CheckUpdate, StageUpdate, SignOut, PrepareVideo, RemotePlay, PrepareMusic };
 enum class SettingsPage { Appearance, Dashboard, Libraries, Downloads, Player, Account, Updates };
 
 std::vector<std::string> bitrateChoices()
@@ -139,7 +141,7 @@ constexpr std::pair<const char*, const char*> mediaLanguages[]{
 };
 
 constexpr std::array operationNames{"check_connection", "sign_in", "libraries", "browse", "details", "item_action",
-    "theme_song", "remove_downloads", "check_update", "stage_update", "sign_out", "prepare_video"};
+    "theme_song", "remove_downloads", "check_update", "stage_update", "sign_out", "prepare_video", "remote_play", "prepare_music"};
 constexpr std::array screenNames{"login", "dashboard", "library", "details", "video", "music", "settings", "about", "screensaver"};
 
 struct Reply {
@@ -151,6 +153,7 @@ struct Reply {
     std::optional<jellyfin::Item> nextEpisode;
     std::optional<update::Release> release;
     std::optional<jellyfin::VideoSource> videoSource;
+    std::vector<jellyfin::MediaSegment> segments;
     std::string textSubtitle;
     std::string error;
     long status = 0;
@@ -218,6 +221,7 @@ public:
                     server = session.server;
                     deviceId = session.deviceId;
                     username = std::move(login->username);
+                    try { ClientState::remember({session, username}); } catch (const std::exception&) {}
                     screen = Screen::Home;
                     loadLibraries();
                 }
@@ -260,6 +264,9 @@ public:
             if (!session.token.empty())
                 loadDashboard();
         }
+        tickRemote();
+        tickAutoplay();
+        tickOfflineSync();
         tickUpdateCheck();
         tickScreensaver();
         checkSettingsShortcut();
@@ -272,6 +279,7 @@ public:
             posters.tick(session);
         updateBackdrop();
         updateDownload();
+        tickSeekPreview();
         if (music)
             music->tick();
         if (video) {
@@ -281,8 +289,10 @@ public:
                 videoFallbackAttempted = true;
                 diagnostics::log("video", "direct_play_fallback");
                 restartVideo(videoOptions, video->position(), video->isPaused());
-            } else if (video->isEnded())
+            } else if (video->isEnded()) {
                 finishVideo();
+                startAutoplay();
+            }
             else if (!videoFinished && video->isPlaying()) {
                 const auto now = std::chrono::steady_clock::now();
                 if (!videoReported) {
@@ -305,6 +315,18 @@ public:
     }
 
     const std::optional<update::Release>& stagedUpdate() const { return installUpdate; }
+
+    // Called by Aurore's pre-destruction exit event, while views and GPU
+    // services still exist. wait() below runs after Aurore has deleted them.
+    void prepareExit()
+    {
+        ++autoplayGeneration; autoplayDialog = nullptr;
+        remote.reset();
+        finishVideo();
+        if (video) video->stop();
+        video = nullptr;
+        music = nullptr;
+    }
 
     void wait()
     {
@@ -390,6 +412,26 @@ private:
     bool videoStartPaused = false;
     bool videoReported = false;
     bool videoFinished = false;
+    std::string offlineName;
+    std::vector<jellyfin::MediaSegment> segments;
+    Dialog* autoplayDialog = nullptr;
+    unsigned autoplayGeneration = 0;
+    std::chrono::steady_clock::time_point autoplayAt;
+    bool autoplayHandled = false;
+    bool continuingEpisodes = false;
+    int episodesPlayed = 0;
+    std::future<void> offlineSync;
+    std::unique_ptr<jellyfin::RemoteControl> remote;
+    std::string remoteToken;
+    std::vector<nlohmann::json> remotePending;
+    std::vector<jellyfin::Item> musicQueue;
+    std::optional<nlohmann::json> remoteOptions;
+    double remoteMusicStart = 0;
+
+    std::future<std::pair<std::string,std::string>> previewJob;
+    std::string previewKey, previewEncoded, previewFrame;
+
+
     std::string externalSubtitle;
     std::future<std::string> subtitleJob;
     int requestedSubtitle = -1;
@@ -410,6 +452,316 @@ private:
     PosterGallery posters;
     MusicPlayer* music = nullptr;
     std::optional<jellyfin::Item> themeTrack;
+
+    jellyfin::Session subtitleSession() const
+    {
+        if (!offlineName.empty()) {
+            const auto state = ClientState::offline(offlineName);
+            if (!state.empty()) return {state.value("server", ""), "", state.value("userId", ""), ""};
+        }
+        return session;
+    }
+
+    void prepareMusic()
+    {
+        musicQueue.clear();
+        if (folders.empty() || folders.back().id.empty()) { screen = Screen::Music; dirty = true; return; }
+        const auto parent = folders.back().id;
+        const bool playlist = folders.back().owner.type == "Playlist";
+        run(Operation::PrepareMusic, "music/preparing"_i18n, [connection = session, parent, playlist](Reply& reply) {
+            // Fetch the whole album/playlist up to the bounded playback queue.
+            for (int offset = 0; offset < 512; offset += 100) {
+                auto page = playlist ? jellyfin::playlistTracks(connection, parent, offset, std::min(100, 512-offset))
+                    : jellyfin::children(connection, parent, offset, std::min(100, 512-offset));
+                for (auto& item : page.items) if (item.type == "Audio") reply.page.items.push_back(std::move(item));
+                if (page.items.empty() || offset + int(page.items.size()) >= page.total) break;
+            }
+        });
+    }
+
+    void tickRemote()
+    {
+        if (!preferences.remoteControl || session.token.empty() || !networkReady) {
+            remote.reset(); remoteToken.clear(); remotePending.clear(); return;
+        }
+        if (!remote || remoteToken != session.token) {
+            remote.reset(); remoteToken = session.token;
+            try { remote = std::make_unique<jellyfin::RemoteControl>(session); }
+            catch (const std::exception&) { return; }
+        }
+        if (job.valid()) return;
+        auto events = std::exchange(remotePending, {});
+        for (auto& event : remote->poll()) {
+            if (events.size() >= 64) break;
+            events.push_back(std::move(event));
+        }
+        for (const auto& event : events) {
+            if (job.valid()) { remotePending.push_back(event); continue; }
+            try {
+                const auto type = event.value("MessageType", "");
+                const auto data = event.value("Data", nlohmann::json::object());
+                if (type == "Playstate") {
+                    const auto command = data.value("Command", "");
+                    if (command == "Stop" && (screen == Screen::Video || screen == Screen::Music)) back();
+                    else if (command == "NextTrack") { if (music) music->nextTrack(); else if (video) advanceEpisode(); }
+                    else if (command == "PreviousTrack") { if (music) music->previousTrack(); }
+                    else if (command == "Pause" || command == "Unpause" || command == "PlayPause") {
+                        if (video) video->setPaused(command == "Pause" || (command == "PlayPause" && !video->isPaused()));
+                        if (music) music->setPaused(command == "Pause" || (command == "PlayPause" && !music->isPaused()));
+                    } else if (command == "Seek" || command == "Rewind" || command == "FastForward") {
+                        double target = command == "Seek" ? data.value("SeekPositionTicks", 0.0)/1e7 :
+                            (video ? video->position() : music ? music->position() : 0) + (command == "Rewind" ? -10 : 10);
+                        if (std::isfinite(target)) {
+                            target = std::clamp(target, 0.0, 359999.0);
+                            if (video) seekVideo(target);
+                            if (music) music->seekTo(target);
+                        }
+                    }
+                } else if (type == "GeneralCommand" && video) {
+                    const auto name = data.value("Name", "");
+                    const auto args = data.value("Arguments", nlohmann::json::object());
+                    const auto raw = args.value("Index", "");
+                    std::size_t consumed = 0; const int index = std::stoi(raw, &consumed);
+                    if (consumed != raw.size() || index < -1 || index > 4096) continue;
+                    const bool subtitle = name == "SetSubtitleStreamIndex";
+                    if (name != "SetAudioStreamIndex" && !subtitle) continue;
+                    if (video->selectTrack(subtitle, index)) {
+                        if (subtitle) { videoOptions.subtitleIndex = index; videoOptions.separateSubtitle = false; externalSubtitle.clear(); }
+                        else videoOptions.audioIndex = index;
+                    } else if (subtitle && index < 0 && video->clearExternalSubtitle()) {
+                        videoOptions.subtitleIndex = -1; videoOptions.separateSubtitle = false; externalSubtitle.clear();
+                    } else if (subtitle && !subtitleJob.valid()) {
+                        if (const auto* version = currentVideoVersion()) {
+                            const auto track = std::ranges::find(version->subtitles,index,&jellyfin::MediaTrack::index);
+                            if (track != version->subtitles.end() && jellyfin::isTextSubtitle(*track)) {
+                                requestedSubtitle = index;
+                                subtitleJob = std::async(std::launch::async,[connection=session,item=selected,version=*version,index] {
+                                    return jellyfin::textSubtitle(connection,item,version,index);
+                                });
+                            }
+                        }
+                    } else if (!subtitle) {
+                        auto options = videoOptions; options.audioIndex = index;
+                        restartVideo(options,video->position(),video->isPaused());
+                    }
+                } else if (type == "Play" && data.contains("ItemIds") && data["ItemIds"].is_array()) {
+                    auto ids = data["ItemIds"];
+                    if (ids.empty() || ids.size() > 512) continue;
+                    const int startIndex = data.value("StartIndex", 0);
+                    if (startIndex < 0 || startIndex >= static_cast<int>(ids.size())) continue;
+
+                    const auto mode = data.value("PlayCommand", "PlayNow");
+                    if (mode != "PlayNow" && !music) continue;
+                    finishVideo(); if (video) video->stop(); if (music && mode == "PlayNow") music->stop();
+                    remoteOptions = data;
+                    if (mode == "PlayNow") { cancelAutoplay(); themeTrack.reset(); screen = Screen::Details; dirty = true; }
+                    detailsCancellation = std::make_shared<std::atomic<bool>>(false);
+                    run(Operation::RemotePlay, "music/preparing"_i18n, [connection = session, ids, mode, startIndex, cancel = detailsCancellation](Reply& reply) {
+                        int position = 0;
+                        for (const auto& id : ids) {
+                            const bool initial = position++ == startIndex;
+                            if (!id.is_string()) continue;
+                            auto item = jellyfin::itemById(connection, id.get<std::string>(), cancel.get());
+                            item.queuePosition = position - 1;
+                            if (initial) reply.item = item;
+                            if (item.type == "Audio") reply.page.items.push_back(item);
+                            if (isVideo(item) && initial) {
+                                reply.details = jellyfin::mediaDetails(connection, item);
+                                try { reply.segments = jellyfin::mediaSegments(connection, item); } catch (...) {}
+                                try { reply.nextEpisode = jellyfin::nextEpisode(connection, item); } catch (...) {}
+                                break;
+                            }
+                        }
+                        if (mode != "PlayNow") reply.textSubtitle = mode;
+                    });
+                }
+            } catch (const std::exception&) { diagnostics::log("remote", "invalid_command"); }
+        }
+    }
+
+    void tickSeekPreview()
+    {
+        if (previewJob.valid() && previewJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try { auto result = previewJob.get(); previewKey = std::move(result.first); previewEncoded = std::move(result.second); }
+            catch (const std::exception&) { previewEncoded.clear(); }
+        }
+        if (!video) { previewKey.clear(); previewEncoded.clear(); previewFrame.clear(); return; }
+        const auto target = video->previewPosition();
+        if (!target || !media || !offlineName.empty()) {
+            video->previewImage()->setVisibility(Visibility::GONE); return;
+        }
+        std::string key, frameKey;
+        int x = 0, y = 0, width = 0, height = 0;
+        std::optional<jellyfin::Trickplay> sprite;
+        std::optional<jellyfin::Chapter> chapter;
+        int page = 0;
+        if (!media->trickplay.empty()) {
+            const auto* version = currentVideoVersion();
+            const auto it = version ? std::ranges::find(media->trickplay, version->id, &jellyfin::Trickplay::mediaSourceId) : media->trickplay.end();
+            sprite = it == media->trickplay.end() ? media->trickplay.front() : *it;
+            const int frame = static_cast<int>(std::clamp(*target * 1000 / sprite->intervalMs, 0.0, double(sprite->thumbnailCount-1)));
+            const int cells = sprite->tileWidth * sprite->tileHeight;
+            page = frame/cells; const int cell = frame%cells;
+            x = (cell%sprite->tileWidth)*sprite->width; y = (cell/sprite->tileWidth)*sprite->height;
+            width = sprite->width; height = sprite->height;
+            key = session.server + "|" + session.userId + "|" + selected.id + sprite->mediaSourceId + ":" + std::to_string(sprite->width) + ":" + std::to_string(page);
+            frameKey = key + ":" + std::to_string(cell);
+        } else {
+            for (const auto& entry : media->chapters)
+                if (entry.startSeconds <= *target && !entry.imageTag.empty()) chapter = entry;
+            if (!chapter) { video->previewImage()->setVisibility(Visibility::GONE); return; }
+            key = session.server + "|" + session.userId + "|" + selected.id + ":chapter:" + std::to_string(chapter->index);
+            frameKey = key;
+        }
+        if (key != previewKey) {
+            video->previewImage()->setVisibility(Visibility::GONE);
+            if (!previewJob.valid()) previewJob = std::async(std::launch::async,
+                [connection = session, item = selected, sprite, chapter, page, key] {
+                    return std::pair{key, sprite ? jellyfin::trickplayImage(connection,item,*sprite,page) : jellyfin::chapterImage(connection,item,*chapter)};
+                });
+            return;
+        }
+        if (frameKey == previewFrame) {
+            video->previewImage()->setVisibility(previewEncoded.empty() ? Visibility::GONE : Visibility::VISIBLE); return;
+        }
+        previewFrame = frameKey;
+        bool loaded = false;
+        if (sprite && !previewEncoded.empty() && previewEncoded.size() <= 4*1024*1024) {
+            const auto* bytes = reinterpret_cast<const unsigned char*>(previewEncoded.data());
+            int sw,sh,channels;
+            if (stbi_info_from_memory(bytes,previewEncoded.size(),&sw,&sh,&channels) && sw>0 && sh>0 &&
+                sw<=4096 && sh<=4096 && static_cast<long long>(sw)*sh<=4*1024*1024 && x+width<=sw && y+height<=sh) {
+                auto* rgba = stbi_load_from_memory(bytes,previewEncoded.size(),&sw,&sh,&channels,4);
+                if (rgba) {
+                    std::vector<unsigned char> crop(width*height*4);
+                    for (int row=0;row<height;++row) std::copy_n(rgba+((y+row)*sw+x)*4,width*4,crop.data()+row*width*4);
+                    stbi_image_free(rgba);
+                    video->previewImage()->setImageFromRGBA(crop.data(),width,height); loaded = true;
+                }
+            }
+        } else if (!sprite) loaded = PosterGallery::loadImage(video->previewImage(),previewEncoded);
+        if (!loaded) previewEncoded.clear();
+        video->previewImage()->setVisibility(loaded ? Visibility::VISIBLE : Visibility::GONE);
+    }
+
+    void accountButtons(Box* card)
+    {
+        std::vector<jellyfin::SavedLogin> accounts;
+        try { accounts = ClientState::accounts(); } catch (const std::exception&) {}
+        for (const auto& account : accounts) {
+            if (account.session.server == session.server && account.session.userId == session.userId) continue;
+            button(card, "account-" + account.session.userId, account.username + " - " + account.session.server,
+                [this, account] {
+                    finishVideo();
+                    if (video) video->stop();
+                    if (music) music->stop();
+                    clearSession({});
+                    session = account.session; server = session.server; deviceId = session.deviceId;
+                    username = account.username;
+                    try { jellyfin::saveLogin(session, username); } catch (const std::exception&) {}
+                    screen = Screen::Home; dirty = true; loadLibraries();
+                });
+        }
+        if (!session.token.empty()) button(card, "add-account", "app/add_account"_i18n, [this] {
+            try { ClientState::remember({session, username}); } catch (const std::exception&) {}
+            clearSession({}); server.clear(); dirty = true;
+        });
+    }
+
+    void playOffline(const std::string& name)
+    {
+        try {
+            const auto path = jellyfin::downloadedPath(name);
+            auto state = nlohmann::json::object();
+            try {
+            state = ClientState::offline(name);
+            if (state.empty()) {
+                jellyfin::Item item; item.id = name; item.name = name;
+                ClientState::registerDownload({"https://offline.invalid", "offline", "local", ""}, item, name);
+                state = ClientState::offline(name);
+            }
+            } catch (const std::exception&) { diagnostics::log("offline", "metadata_unavailable"); }
+            selected = {}; selected.id = state.value("itemId", name);
+            selected.name = state.value("title", name); selected.type = "Video";
+            selected.runtimeSeconds = state.value("duration", 0.0);
+            media.reset(); nextEpisode.reset(); segments.clear();
+            offlineName = name; autoplayHandled = true;
+            externalSubtitle.clear(); videoOptions = {};
+            videoOptions.startSeconds = state.value("played", false) ? 0.0 : state.value("position", 0.0);
+            jellyfin::VideoSource source; source.url = path; source.directPlay = true;
+            videoStream = std::move(source); videoStartPaused = false;
+            videoReported = false; videoFinished = false;
+            screen = Screen::Video; dirty = true;
+        } catch (const std::exception& e) { subtitleRequestFailed(e.what()); }
+    }
+
+    void tickOfflineSync()
+    {
+        if (offlineSync.valid()) {
+            if (offlineSync.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+            try { offlineSync.get(); } catch (const std::exception&) {}
+        }
+        if (session.token.empty() || !networkReady || screen == Screen::Video || screen == Screen::Music) return;
+        static auto retry = std::chrono::steady_clock::now();
+        if (std::chrono::steady_clock::now() < retry) return;
+        retry = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        std::vector<nlohmann::json> entries;
+        try { entries = ClientState::pending(session); } catch (const std::exception&) { return; }
+        if (entries.empty()) return;
+        offlineSync = std::async(std::launch::async, [connection = session, entries] {
+            for (const auto& entry : entries) {
+                try {
+                    jellyfin::Item item; item.id = entry.value("itemId", "");
+                    const double position = entry.value("position", 0.0);
+                    jellyfin::syncOfflineProgress(connection, item, position, entry.value("played", false));
+                    ClientState::markSynced(entry.at("name").get<std::string>(), position, entry.value("revision", 0ULL));
+                } catch (const std::exception&) {}
+            }
+        });
+    }
+
+    void cancelAutoplay()
+    {
+        ++autoplayGeneration;
+        if (auto* dialog = std::exchange(autoplayDialog, nullptr)) dialog->close();
+    }
+
+    void startAutoplay()
+    {
+        if (autoplayHandled) return;
+        autoplayHandled = true;
+        ++episodesPlayed;
+        if (!preferences.autoplay || !nextEpisode || !offlineName.empty() ||
+            (preferences.episodeLimit > 0 && episodesPlayed >= preferences.episodeLimit)) return;
+        ++autoplayGeneration;
+        autoplayAt = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        autoplayDialog = new Dialog(getStr("video/autoplay_countdown", 10));
+        autoplayDialog->setCancelable(false);
+        autoplayDialog->setDismissOnButtonClick(false);
+        autoplayDialog->addButton("app/cancel"_i18n, [this] { cancelAutoplay(); });
+        autoplayDialog->addButton("video/next_episode"_i18n, [this] {
+            auto* dialog = std::exchange(autoplayDialog, nullptr);
+            const auto generation = ++autoplayGeneration;
+            if (dialog) dialog->close([this, generation] {
+                if (generation == autoplayGeneration && screen == Screen::Video) advanceEpisode();
+            });
+        });
+        auto* dialog = autoplayDialog;
+        autoplayDialog->setCloseCallback([this, dialog] { if (autoplayDialog == dialog) { ++autoplayGeneration; autoplayDialog = nullptr; } });
+        autoplayDialog->open();
+    }
+
+    void tickAutoplay()
+    {
+        if (!autoplayDialog) return;
+        const auto now = std::chrono::steady_clock::now();
+        const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(autoplayAt - now).count();
+        if (now >= autoplayAt) {
+            auto* dialog = std::exchange(autoplayDialog, nullptr);
+            const auto generation = autoplayGeneration;
+            dialog->close([this, generation] { if (generation == autoplayGeneration && screen == Screen::Video) advanceEpisode(); });
+        } else autoplayDialog->setText(getStr("video/autoplay_countdown", seconds + 1));
+    }
 
     void applyLanguage()
     {
@@ -534,7 +886,10 @@ private:
         downloadNotice.clear();
         try {
             downloadJob = std::async(std::launch::async, [connection = session, item = selected, progress, quality] {
-                return jellyfin::download(connection, item, *progress, quality);
+                auto path = jellyfin::download(connection, item, *progress, quality);
+                try { ClientState::registerDownload(connection, item, path); }
+                catch (const std::exception&) { diagnostics::log("offline", "metadata_save_failed"); }
+                return path;
             });
             downloadProgress = std::move(progress);
         } catch (const std::exception&) {
@@ -579,7 +934,7 @@ private:
     template <class Work>
     void run(Operation kind, std::string pending, Work work)
     {
-        if (!networkReady || job.valid())
+        if ((!networkReady && kind != Operation::RemoveDownloads) || job.valid())
             return;
         const char* name = operationNames[static_cast<size_t>(kind)];
         diagnostics::log(name, "begin");
@@ -611,7 +966,7 @@ private:
             loginError = screen == Screen::Login;
             loadFailed = kind == Operation::Browse || kind == Operation::Libraries;
         }
-        dirty = true;
+        if (kind != Operation::RemotePlay || !music) dirty = true;
     }
 
     void complete(Reply reply)
@@ -629,6 +984,13 @@ private:
         }
         if (screen == Screen::Settings && operation == Operation::Check)
             preserveFocus();
+        if (operation == Operation::RemotePlay && music && remoteOptions &&
+            remoteOptions->value("PlayCommand", "PlayNow") != "PlayNow") {
+            if (!reply.error.empty()) subtitleRequestFailed(reply.error);
+            else if (!music->appendTracks(std::move(reply.page.items), reply.textSubtitle == "PlayNext"))
+                subtitleRequestFailed("app/response_failed"_i18n);
+            remoteOptions.reset(); return;
+        }
         dirty = true;
         message.clear();
         if (operation == Operation::SignOut) {
@@ -637,6 +999,7 @@ private:
             return;
         }
         if (!reply.error.empty()) {
+            if (operation == Operation::RemotePlay) remoteOptions.reset();
             if (reply.status == 401 && (operation == Operation::Libraries || operation == Operation::Browse ||
                                         operation == Operation::Details || operation == Operation::ItemAction ||
                                         operation == Operation::ThemeSong)) {
@@ -670,6 +1033,29 @@ private:
                     screen = Screen::Video;
                 }
                 break;
+            case Operation::PrepareMusic:
+                musicQueue = std::move(reply.page.items); screen = Screen::Music; break;
+            case Operation::RemotePlay:
+                if (!reply.textSubtitle.empty() && music) {
+                    if (!music->appendTracks(std::move(reply.page.items), reply.textSubtitle == "PlayNext"))
+                        subtitleRequestFailed("app/response_failed"_i18n);
+                    remoteOptions.reset(); break;
+                }
+                if (reply.item) {
+                    selected = *reply.item; mediaVersion = 0; media = std::move(reply.details);
+                    nextEpisode = std::move(reply.nextEpisode); segments = std::move(reply.segments);
+                    if (selected.type == "Audio") {
+                        musicQueue = std::move(reply.page.items);
+                        remoteMusicStart = 0;
+                        if (remoteOptions && remoteOptions->contains("StartPositionTicks") && (*remoteOptions)["StartPositionTicks"].is_number()) {
+                            const double seconds = (*remoteOptions)["StartPositionTicks"].get<double>() / 1e7;
+                            if (std::isfinite(seconds)) remoteMusicStart = std::clamp(seconds, 0.0, 359999.0);
+                        }
+                        remoteOptions.reset(); themeTrack.reset(); screen = Screen::Music;
+                    }
+                    else { playVideo(); }
+                }
+                break;
             case Operation::Check:
                 message = "app/connection_ok"_i18n;
                 break;
@@ -677,6 +1063,7 @@ private:
                 session = std::move(reply.session);
                 try {
                     jellyfin::saveLogin(session, username);
+                    ClientState::remember({session, username});
                 } catch (const jellyfin::Error&) {
                     saveWarning = "app/login_save_failed"_i18n;
                 }
@@ -707,6 +1094,7 @@ private:
             case Operation::Details:
                 selected.played = reply.details.played;
                 selected.favorite = reply.details.favorite;
+                segments = std::move(reply.segments);
                 media = std::move(reply.details);
                 nextEpisode = std::move(reply.nextEpisode);
                 if (playEpisode)
@@ -753,6 +1141,10 @@ private:
 
     void clearSession(const std::string& notice)
     {
+        remote.reset(); remoteToken.clear(); remotePending.clear(); musicQueue.clear(); remoteOptions.reset();
+        previewKey.clear(); previewEncoded.clear(); previewFrame.clear();
+        episodesPlayed = 0; continuingEpisodes = false;
+
         if (downloadJob.valid())
             downloadProgress->cancelled = true;
         session = {};
@@ -870,6 +1262,7 @@ private:
     void signOut()
     {
         try {
+            ClientState::forgetAccount(session);
             jellyfin::forgetLogin();
         } catch (const jellyfin::Error& error) {
             message = localizeError(error.what());
@@ -894,8 +1287,9 @@ private:
         itemPage = {};
         run(Operation::Browse, folders.back().query.empty() ? "app/loading_titles"_i18n : "app/searching"_i18n,
             [connection = session, folder = folders.back(), limit = pageLimit()](Reply& reply) {
-                reply.page = folder.id.empty()
-                    ? jellyfin::searchAll(connection, folder.start, limit, folder.query, folder.sort)
+                reply.page = folder.owner.type == "Playlist" && folder.query.empty() && folder.sort == jellyfin::Sort::Default
+                    ? jellyfin::playlistTracks(connection, folder.id, folder.start, limit)
+                    : folder.id.empty() ? jellyfin::searchAll(connection, folder.start, limit, folder.query, folder.sort)
                     : jellyfin::children(connection, folder.id, folder.start, limit, folder.query, folder.sort);
                 if (folder.owner.type == "Series" && !folder.series) {
                     try {
@@ -1009,6 +1403,8 @@ private:
         run(Operation::Details, "app/loading_details"_i18n,
             [connection = session, item = selected, cancel = detailsCancellation](Reply& reply) {
                 reply.details = jellyfin::mediaDetails(connection, item, cancel.get());
+                try { reply.segments = jellyfin::mediaSegments(connection, item, cancel.get()); }
+                catch (const std::exception&) {}
                 if (item.type == "Episode" && !cancel->load()) {
                     try {
                         reply.nextEpisode = jellyfin::nextEpisode(connection, item, cancel.get());
@@ -1023,9 +1419,11 @@ private:
     {
         if (job.valid() || !nextEpisode)
             return;
+        cancelAutoplay();
         diagnostics::log("video", "next_episode");
         requestedSubtitle = -1;
         finishVideo();
+        continuingEpisodes = true;
         auto episode = std::move(*nextEpisode);
         videoStream.reset();
         openTitle(episode);
@@ -1046,6 +1444,9 @@ private:
     {
         if (job.valid())
             return;
+        offlineName.clear();
+        if (!std::exchange(continuingEpisodes, false)) episodesPlayed = 0;
+        autoplayHandled = false;
         requestedSubtitle = -1;
         externalSubtitle.clear();
         videoOptions = {};
@@ -1055,6 +1456,19 @@ private:
             videoOptions.startSeconds = selected.playbackPositionSeconds;
             if (const double duration = videoDuration(); duration > 0)
                 videoOptions.startSeconds = std::min(videoOptions.startSeconds, std::max(0.0, duration - 1));
+        }
+        if (remoteOptions) {
+            videoOptions.startSeconds = 0;
+            const auto request = std::exchange(remoteOptions, {});
+            if (request->contains("StartPositionTicks") && (*request)["StartPositionTicks"].is_number())
+                videoOptions.startSeconds = std::clamp((*request)["StartPositionTicks"].get<double>() / 1e7, 0.0, 359999.0);
+            for (const auto* key : {"AudioStreamIndex", "SubtitleStreamIndex"}) {
+                if (!request->contains(key) || !(*request)[key].is_number_integer()) continue;
+                const int index = (*request)[key].get<int>();
+                if (index < -1 || index > 4096) continue;
+                if (std::string_view(key) == "AudioStreamIndex") videoOptions.audioIndex = index;
+                else videoOptions.subtitleIndex = index;
+            }
         }
         diagnostics::log("video", "start_requested", videoOptions.videoBitrate);
         videoStartPaused = false;
@@ -1090,14 +1504,23 @@ private:
     {
         if (!video || !videoStream)
             return;
+        if (!offlineName.empty()) {
+            try { ClientState::setPosition(offlineName, lastPosition.value_or(video->position()), video->isEnded()); }
+            catch (const std::exception&) { diagnostics::log("offline", "progress_save_failed"); }
+            nextPlaybackReport = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            return;
+        }
         nextPlaybackReport = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         try {
             playbackJob = std::async(std::launch::async,
                 [previous = playbackJob, connection = session, item = selected, source = *videoStream,
                  position = lastPosition.value_or(video->position()), paused = video->isPaused(),
-                 options = videoOptions, event] {
+                 options = videoOptions, event]() mutable {
                     if (previous.valid())
                         previous.wait();
+                    // Completed async states retain their callable. Break the
+                    // chain before doing network work, even when reporting fails.
+                    previous = {};
                     try {
                         jellyfin::reportVideoPlayback(connection, item, source, event, position, paused, options);
                     } catch (const jellyfin::Error& error) {
@@ -1173,6 +1596,13 @@ private:
     {
         try {
             options.startSeconds = position;
+            if (!offlineName.empty()) {
+                if (!video || !videoStream) return false;
+                finishVideo();
+                if (!video->reload(videoStream->url, "", position, paused, true)) return false;
+                videoOptions = options; videoReported = false; videoFinished = false;
+                return true;
+            }
             auto stream = jellyfin::videoSource(session, selected, currentVideoVersion(),
                                                 preferences.audio, preferences.subtitles, options);
             const double lastPosition = video ? video->position() : 0;
@@ -1200,6 +1630,57 @@ private:
     {
         if (!video)
             return;
+        if (!offlineName.empty() && setting == VideoSetting::Quality) return;
+        if (!offlineName.empty() && (setting == VideoSetting::Audio || setting == VideoSetting::Subtitles)) {
+            const bool subtitles = setting == VideoSetting::Subtitles;
+            auto tracks = video->tracks(subtitles);
+            if (subtitles) tracks.insert(tracks.begin(),{-1,"app/off"_i18n});
+            if (tracks.empty()) { subtitleRequestFailed("app/no_tracks"_i18n); return; }
+            std::vector<std::string> labels;
+            int current = 0;
+            for (const auto& [index,name] : tracks) {
+                if (index == video->activeTrack(subtitles)) current = labels.size();
+                labels.push_back(name);
+            }
+            auto* menu=new Dropdown(subtitles ? "app/subtitles"_i18n : "app/audio"_i18n,labels,{},current,
+                [this,tracks,subtitles](int index) { if(video) video->selectTrack(subtitles,tracks[index].first); });
+            Application::pushActivity(new Activity(menu)); return;
+        }
+        if (setting == VideoSetting::SubtitleDelay) {
+            std::vector<std::string> choices;
+            for (int i = -40; i <= 40; ++i) choices.push_back(std::to_string(i * 0.25) + " s");
+            double current = 0;
+            try { current = ClientState::delay(subtitleSession(), selected.id); } catch (const std::exception&) {}
+            auto* menu = new Dropdown("video/subtitle_delay"_i18n, choices, {},
+                static_cast<int>(std::clamp(std::round(current * 4) + 40, 0.0, 80.0)), [this](int index) {
+                    const double delay = (index - 40) * 0.25;
+                    if (video) video->setSubtitleDelay(delay);
+                    try { ClientState::setDelay(subtitleSession(), selected.id, delay); } catch (const std::exception&) {}
+                });
+            Application::pushActivity(new Activity(menu)); return;
+        }
+        if (setting == VideoSetting::Chapters) {
+            if (!media || media->chapters.empty()) { subtitleRequestFailed("video/no_chapters"_i18n); return; }
+            std::vector<std::string> labels;
+            int current = 0;
+            for (const auto& chapter : media->chapters) {
+                labels.push_back(chapter.name.empty() ? std::to_string(chapter.index + 1) : chapter.name);
+                if (chapter.startSeconds <= video->position()) current = static_cast<int>(labels.size()) - 1;
+            }
+            const auto chapters = media->chapters;
+            auto* menu = new Dropdown("video/chapters"_i18n, labels, {}, current, [this, chapters](int index) {
+                seekVideo(chapters[index].startSeconds);
+            });
+            Application::pushActivity(new Activity(menu)); return;
+        }
+        if (setting == VideoSetting::SkipSegment) {
+            for (const auto& segment : segments) {
+                if (video->position() >= segment.startSeconds && video->position() < segment.endSeconds) {
+                    seekVideo(segment.endSeconds); return;
+                }
+            }
+            subtitleRequestFailed("video/no_segment"_i18n); return;
+        }
         if (setting == VideoSetting::NextEpisode) {
             advanceEpisode();
             return;
@@ -1372,10 +1853,12 @@ private:
         message.clear();
         dirty = true;
         if (screen == Screen::Video) {
+            cancelAutoplay();
             requestedSubtitle = -1;
             finishVideo();
             videoStream.reset();
-            screen = Screen::Details;
+            screen = offlineName.empty() ? Screen::Details : Screen::Settings;
+            if (!offlineName.empty()) { settingsPage = SettingsPage::Downloads; offlineName.clear(); }
             detailsFocus = "play-video";
         } else if (screen == Screen::Music) {
             if (music)
@@ -1404,7 +1887,7 @@ private:
             } else {
                 homeFocus = "about";
             }
-            screen = Screen::Home;
+            screen = session.token.empty() ? Screen::Login : Screen::Home;
         } else if (screen == Screen::Browse) {
             restoreItem = folders.back().id;
             folders.pop_back();
@@ -1566,6 +2049,10 @@ private:
         cadran::List::row(secret, "key");
         secret->setAccessibilityValue(password && !password->empty() ? "app/password_entered"_i18n : passwordValue);
 
+        button(form, "offline-library", "app/offline_library"_i18n, [this] {
+            settingsPage = SettingsPage::Downloads; screen = Screen::Settings; dirty = true;
+        });
+        accountButtons(form);
         auto* actions = row(form);
         auto* submit = button(actions, "sign-in", "app/sign_in"_i18n, [this] { signIn(); }, true, true);
         auto* check = button(actions, "check", "app/check_connection"_i18n, [this] { checkConnection(); }, false, true);
@@ -2314,7 +2801,7 @@ private:
             if (audio) {
                 auto* actions = row(body);
                 preferred = iconButton(actions, "play-music", "app/play"_i18n, "\uE037",
-                                       [this] { screen = Screen::Music; dirty = true; }, true);
+                                       [this] { prepareMusic(); }, true);
                 downloadButton(actions);
             }
             auto* list = scroll(body, ScrollingBehavior::NATURAL);
@@ -2700,7 +3187,7 @@ private:
                 dialog->addButton("app/delete"_i18n, [this, names] {
                     run(Operation::RemoveDownloads, "app/downloads_deleting"_i18n, [names](Reply&) {
                         for (const auto& name : names)
-                            jellyfin::deleteDownload(name);
+                            { jellyfin::deleteDownload(name); ClientState::eraseDownload(name); }
                     });
                 });
                 dialog->open();
@@ -2708,6 +3195,8 @@ private:
             if (selectedDownloads.empty() || job.valid())
                 remove->setState(ButtonState::DISABLED);
             for (const auto& file : files) {
+                button(list, "play-download-" + file.name, "app/play"_i18n + " - " + file.name,
+                    [this, name = file.name] { playOffline(name); });
                 auto* view = new BooleanCell();
                 view->setId("download-file-" + file.name);
                 view->init(file.name + " · " + fileSize(file.size), selectedDownloads.contains(file.name),
@@ -2766,6 +3255,11 @@ private:
             savePreferences();
             dirty = true;
         });
+        settingsToggle(card, "autoplay", "video/autoplay"_i18n, preferences.autoplay);
+        choice(card, "episode-limit", "video/episode_limit"_i18n,
+            {"app/off"_i18n, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, preferences.episodeLimit,
+            [this](int value) { preferences.episodeLimit = value; savePreferences(); });
+        settingsToggle(card, "phone-remote", "app/phone_remote"_i18n, preferences.remoteControl);
         playerLanguageSetting(card, "player-audio-language", false);
         playerLanguageSetting(card, "player-subtitle-language", true);
         card->addView(cadran::kit::label("app/player_language_hint"_i18n, 16, "cadran/text2"));
@@ -3032,6 +3526,7 @@ private:
             case SettingsPage::Account: {
                 card->addView(cadran::kit::display(getStr("app/signed_in_as", username), 24));
                 card->addView(cadran::kit::label(session.server, 18, "cadran/text2"));
+                accountButtons(card);
                 auto* actions = row(card);
                 actions->setMarginTop(10);
                 button(actions, "check", "app/check_connection"_i18n, [this] {
@@ -3110,6 +3605,7 @@ private:
             case Screen::Browse: browseScreen(); break;
             case Screen::Details: detailsScreen(); break;
             case Screen::Video:
+                previewFrame.clear();
                 video = new VideoPlayer(videoStream->url, videoStream->authorization, selected.name,
                                         preferences.audio, preferences.subtitles, videoOptions.startSeconds,
                                         videoDuration(),
@@ -3117,12 +3613,28 @@ private:
                                         nextEpisode.has_value(), videoStream->directPlay,
                                         [this](double target) { seekVideo(target); });
                 video->setSubtitleStyle(preferences.subtitleSize, preferences.subtitleBackground);
+                try { video->setSubtitleDelay(ClientState::delay(subtitleSession(), selected.id)); } catch (const std::exception&) {}
                 video->setGrow(1);
                 body->addView(video);
                 preferred = video->getDefaultFocus();
                 break;
             case Screen::Music:
-                music = new MusicPlayer(session, themeTrack ? *themeTrack : selected);
+                if (themeTrack) music = new MusicPlayer(session, *themeTrack);
+                else {
+                    std::vector<jellyfin::Item> queue;
+                    const auto& tracks = musicQueue.empty() ? itemPage.items : musicQueue;
+                    for (const auto& item : tracks) if (item.type == "Audio") queue.push_back(item);
+                    auto it = std::ranges::find_if(queue, [this](const auto& item) {
+                        return selected.queuePosition >= 0 && item.queuePosition == selected.queuePosition && item.id == selected.id;
+                    });
+                    if (it == queue.end()) it = std::ranges::find(queue, selected.id, &jellyfin::Item::id);
+                    if (it == queue.end()) music = new MusicPlayer(session, selected);
+                    else {
+                        const auto index = static_cast<std::size_t>(it - queue.begin());
+                        music = new MusicPlayer(session, std::move(queue), index);
+                    }
+                }
+                if (remoteMusicStart > 0) music->seekTo(std::exchange(remoteMusicStart, 0));
                 music->setGrow(1);
                 body->addView(music);
                 preferred = music->getDefaultFocus();
@@ -3200,8 +3712,10 @@ int main()
 #else
     App app(networkReady);
 #endif
+    auto beforeUiDestruction = Application::getExitEvent()->subscribe([&app] { app.prepareExit(); });
     while (Application::mainLoop())
         app.tick();
+    Application::getExitEvent()->unsubscribe(beforeUiDestruction);
 
     app.wait();
     diagnostics::log("app", "shutdown");

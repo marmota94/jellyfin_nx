@@ -15,6 +15,10 @@
 #include <chrono>
 #include <cmath>
 #include <future>
+#include <iterator>
+#include <numeric>
+#include <optional>
+#include <random>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -165,9 +169,17 @@ struct TrackExtras {
 } // namespace
 
 struct MusicPlayer::Playback {
-    Playback(MusicPlayer& view, const jellyfin::Session& session, const jellyfin::Item& item)
-        : duration(item.runtimeSeconds)
+    Playback(MusicPlayer& view, const jellyfin::Session& session, std::vector<jellyfin::Item> items, std::size_t initialIndex)
+        : session(session), queue(std::move(items)), current(initialIndex)
     {
+        if (queue.empty() || queue.size() > MusicPlayer::MaximumQueueSize || current >= queue.size() ||
+            std::ranges::any_of(queue, [](const auto& item) { return item.folder || item.id.empty(); }))
+            throw std::invalid_argument("Choose a music queue of 1 to 512 individual tracks.");
+        order.resize(queue.size());
+        std::iota(order.begin(), order.end(), 0);
+        cursor = current;
+        const auto& item = queue[current];
+        duration = item.runtimeSeconds;
         view.setGrow(1);
         view.setJustifyContent(JustifyContent::CENTER);
 
@@ -236,14 +248,44 @@ struct MusicPlayer::Playback {
         transport->setDefaultFocusedIndex(1);
         updateTransport();
 
+        auto* queueTransport = new Box(Axis::ROW);
+        queueTransport->setGap(8);
+        queueTransport->setJustifyContent(JustifyContent::CENTER);
+        left->addView(queueTransport);
+        previousTrackButton = addButton(queueTransport, "music-previous-track", "music/previous_track"_i18n, "\uE045",
+                                       [this] { moveTrack(-1); });
+        nextTrackButton = addButton(queueTransport, "music-next-track", "music/next_track"_i18n, "\uE044",
+                                   [this] { moveTrack(1); });
+        auto* queueModes = new Box(Axis::ROW);
+        queueModes->setGap(8);
+        left->addView(queueModes);
+        const auto modeButton = [&](const char* id, auto click) {
+            auto* button = new Button();
+            button->setId(id);
+            button->setGrow(1);
+            button->setWidth(0);
+            button->setMinHeight(44);
+            button->setFontSize(compact ? 13 : 16);
+            button->setStyle(&BUTTONSTYLE_BORDERED);
+            button->registerClickAction([click](View*) { click();return true; });
+            queueModes->addView(button);return button;
+        };
+        shuffleButton = modeButton("music-shuffle", [this] { setShuffle(!shuffled); });
+        repeatButton = modeButton("music-repeat", [this] {
+            repeat = repeat == MusicPlayer::RepeatMode::Off ? MusicPlayer::RepeatMode::All :
+                     repeat == MusicPlayer::RepeatMode::All ? MusicPlayer::RepeatMode::One : MusicPlayer::RepeatMode::Off;
+            updateQueue();
+        });
+
         auto* right = new Box(Axis::COLUMN);
         right->setWidth(0);
         right->setGrow(1);
         right->setGap(compact ? 8 : 14);
         content->addView(right);
 
-        auto* title = addLabel(right, item.name, compact ? 26 : 36);
+        title = addLabel(right, item.name, compact ? 26 : 36);
         title->setSingleLine(true);
+        queueStatus = addLabel(right, "", 16, "cadran/text2");
         status = addLabel(right, "music/preparing"_i18n, 17, "cadran/text2");
         status->setId("music-status");
 
@@ -272,21 +314,47 @@ struct MusicPlayer::Playback {
         }
         lyricLabels[1]->setId("music-current-lyric");
 
+        updateQueue();
+        startTrack();
+    }
+
+    void startTrack()
+    {
+        // A previous request may still be reading into Playback-owned state.
+        // Cancel and join both jobs before resetting that state or starting audio.
+        stop();
+        wait();
+        audioJob = {};
+        extrasJob = {};
+        cancelled.store(false,std::memory_order_relaxed);
+        requestedPosition.reset();
+        ended=false;position=0;positionFrame=visualizer->frames();audioFrequency=0;
+        duration=queue[current].runtimeSeconds;timelineProgress=-1;lastSecond=-1;
+        lastPlaying=false;lastEnded=false;activeLine=-2;synced=false;lyricFade=0;
+        lyrics.clear();
+        for(auto* line:lyricLabels) line->setText("");
+        image->clear();image->setVisibility(Visibility::GONE);placeholder->setVisibility(Visibility::VISIBLE);
+        title->setText(queue[current].name);status->setText("music/preparing"_i18n);
+        lyricStatus->setText("music/loading_lyrics"_i18n);timelineFill->setWidthPercentage(0);
+        updateTransport();updateQueue();
+        const auto item=queue[current];
+        const auto connection=session;
+
         // shortcut: buffer one bounded MP3 before playing, use streaming decode for longer recordings.
         diagnostics::log("music", "loading");
         try {
-            audioJob = std::async(std::launch::async, [this, session, item] {
-                return jellyfin::audioStream(session, item, cancelled);
+            audioJob = std::async(std::launch::async, [this, connection, item] {
+                return jellyfin::audioStream(connection, item, cancelled);
             });
         } catch (const std::system_error&) {
             diagnostics::log("music", "audio_job_failed");
             status->setText("music/prepare_failed"_i18n);
         }
         try {
-            extrasJob = std::async(std::launch::async, [this, session, item] {
+            extrasJob = std::async(std::launch::async, [this, connection, item] {
                 TrackExtras extras;
                 try {
-                    extras.lyrics = parseLyrics(jellyfin::lyrics(session, item, &cancelled));
+                    extras.lyrics = parseLyrics(jellyfin::lyrics(connection, item, &cancelled));
                 } catch (const jellyfin::Error& error) {
                     if (!cancelled.load(std::memory_order_relaxed))
                         diagnostics::log("music", "lyrics_request_failed", error.status);
@@ -295,7 +363,7 @@ struct MusicPlayer::Playback {
                 if (!cancelled.load(std::memory_order_relaxed) && !item.posterTag.empty()) {
                     try {
                         const auto& coverId = item.posterId.empty() ? item.id : item.posterId;
-                        extras.cover = jellyfin::poster(session, coverId, item.posterTag, &cancelled);
+                        extras.cover = jellyfin::poster(connection, coverId, item.posterTag, &cancelled);
                     } catch (const jellyfin::Error& error) {
                         if (!cancelled.load(std::memory_order_relaxed))
                             diagnostics::log("music", "cover_request_failed", error.status);
@@ -395,11 +463,18 @@ struct MusicPlayer::Playback {
         }
         diagnostics::log("music", "playback_started");
         resetClock(0);
-        visualizer->playing = true;
+        if (desiredPaused)
+            Mix_PauseMusic();
+        visualizer->playing = !desiredPaused;
 #if SDL_MIXER_VERSION_ATLEAST(2, 6, 0)
         if (duration <= 0)
             duration = Mix_MusicDuration(music);
 #endif
+        if (requestedPosition) {
+            const double target = *requestedPosition;
+            requestedPosition.reset();
+            seekTo(target);
+        }
         updateTransport();
     }
 
@@ -432,11 +507,84 @@ struct MusicPlayer::Playback {
             setMusicButtonIcon(playButton, "music/resume"_i18n, "\uE037");
     }
 
-    void toggle()
+    void updateQueue()
     {
-        if (!music)
+        if (!queueStatus) return;
+        queueStatus->setText(getStr("music/queue_position", cursor + 1, queue.size()));
+        shuffleButton->setText(getStr(shuffled ? "music/shuffle_on" : "music/shuffle_off"));
+        repeatButton->setText(getStr(repeat == MusicPlayer::RepeatMode::Off ? "music/repeat_off" :
+                                    repeat == MusicPlayer::RepeatMode::All ? "music/repeat_all" : "music/repeat_one"));
+        previousTrackButton->setState(cursor>0 || repeat==MusicPlayer::RepeatMode::All ? ButtonState::ENABLED : ButtonState::DISABLED);
+        nextTrackButton->setState(cursor+1<order.size() || repeat==MusicPlayer::RepeatMode::All ? ButtonState::ENABLED : ButtonState::DISABLED);
+    }
+
+    void setShuffle(bool enabled)
+    {
+        if (shuffled == enabled)
+            return;
+        shuffled = enabled;
+        std::iota(order.begin(), order.end(), 0);
+        if (shuffled) {
+            std::swap(order[0], order[current]);
+            std::shuffle(order.begin() + 1, order.end(), random);
+            cursor = 0;
+        } else {
+            cursor = current;
+        }
+        updateQueue();
+    }
+
+    bool moveTrack(int direction, bool automatic = false)
+    {
+        if (cancelled.load(std::memory_order_relaxed))
+            return false;
+        if (automatic && repeat == MusicPlayer::RepeatMode::One) {
+            startTrack();
+            return true;
+        }
+        auto next = static_cast<std::ptrdiff_t>(cursor) + direction;
+        if (next < 0 || next >= static_cast<std::ptrdiff_t>(order.size())) {
+            if (repeat != MusicPlayer::RepeatMode::All)
+                return false;
+            next = next < 0 ? static_cast<std::ptrdiff_t>(order.size() - 1) : 0;
+        }
+        cursor = static_cast<std::size_t>(next);
+        current = order[cursor];
+        startTrack();
+        return true;
+    }
+
+    bool appendTracks(std::vector<jellyfin::Item> tracks, bool playNext)
+    {
+        if (cancelled.load(std::memory_order_relaxed) || tracks.size() > MusicPlayer::MaximumQueueSize - queue.size() ||
+            std::ranges::any_of(tracks, [](const auto& item) { return item.folder || item.id.empty(); }))
+            return false;
+        if (tracks.empty())
+            return true;
+        const auto insertion = playNext ? current + 1 : queue.size();
+        const auto count = tracks.size();
+        auto newQueue = queue;
+        auto newOrder = order;
+        newQueue.insert(newQueue.begin() + insertion, std::make_move_iterator(tracks.begin()), std::make_move_iterator(tracks.end()));
+        for (auto& index : newOrder)
+            if (index >= insertion) index += count;
+        std::vector<std::size_t> added(count);
+        std::iota(added.begin(), added.end(), insertion);
+        newOrder.insert(playNext ? newOrder.begin() + cursor + 1 : newOrder.end(), added.begin(), added.end());
+        queue.swap(newQueue);
+        order.swap(newOrder);
+        updateQueue();
+        return true;
+    }
+
+    void setPaused(bool paused)
+    {
+        desiredPaused = paused;
+        if (!music || cancelled.load(std::memory_order_relaxed))
             return;
         if (ended || !Mix_PlayingMusic()) {
+            if (paused)
+                return;
             if (const int result = Mix_PlayMusic(music, 0); result != 0) {
                 diagnostics::log("music", "mixer_replay_failed", result);
                 status->setText("music/replay_failed"_i18n);
@@ -444,19 +592,25 @@ struct MusicPlayer::Playback {
             }
             resetClock(0);
             ended = false;
-        } else if (visualizer->playing) {
+        }
+        if (paused && visualizer->playing) {
             const double current = elapsed();
             visualizer->playing = false;
             Mix_PauseMusic();
             resetClock(current);
             updateTransport();
             return;
-        } else {
+        } else if (!paused && !visualizer->playing) {
             resetClock(position);
             Mix_ResumeMusic();
         }
-        visualizer->playing = true;
+        visualizer->playing = !paused;
         updateTransport();
+    }
+
+    void toggle()
+    {
+        setPaused(ended ? false : !desiredPaused);
     }
 
     void seek(double offset)
@@ -469,21 +623,49 @@ struct MusicPlayer::Playback {
             target = std::min(target, std::max(0.0, duration - 0.1));
         if (offset > 0 ? target <= current : target >= current)
             return;
+        seekTo(target);
+    }
+
+    bool seekTo(double target)
+    {
+        if (!std::isfinite(target) || cancelled.load(std::memory_order_relaxed))
+            return false;
+        target = std::max(0.0, target);
+        if (duration > 0)
+            target = std::min(target, std::max(0.0, duration - 0.1));
+        if (!music) {
+            if (!audioJob.valid()) return false;
+            requestedPosition = target;
+            return true;
+        }
+        const bool wasEnded = ended;
         const bool wasPlaying = visualizer->playing.exchange(false);
         if (wasPlaying)
             Mix_PauseMusic();
+        if (wasEnded) {
+            if (Mix_PlayMusic(music, 0) != 0)
+                return false;
+            Mix_PauseMusic();
+        }
+        bool success = false;
         if (const int result = Mix_SetMusicPosition(target); result == 0) {
-            diagnostics::log("music", offset < 0 ? "seek_back" : "seek_forward");
+            diagnostics::log("music", "seek");
             resetClock(target);
             updateLyrics(target);
+            ended = false;
+            success = true;
         } else {
             diagnostics::log("music", "mixer_seek_failed", result);
             status->setText("music/seek_failed"_i18n);
+            if (wasEnded)
+                Mix_HaltMusic();
         }
-        if (wasPlaying) {
+        if (wasPlaying || (wasEnded && success && !desiredPaused)) {
             visualizer->playing = true;
             Mix_ResumeMusic();
         }
+        updateTransport();
+        return success;
     }
 
     void updateLyrics(double time)
@@ -552,6 +734,7 @@ struct MusicPlayer::Playback {
             resetClock(current);
             ended = true;
             updateTransport();
+            if(moveTrack(1,true)) return;
         }
         const double time = elapsed();
         if (music) {
@@ -575,10 +758,16 @@ struct MusicPlayer::Playback {
     }
 
     Label* status = nullptr;
+    Label* title = nullptr;
+    Label* queueStatus = nullptr;
     Label* lyricStatus = nullptr;
     Button* playButton = nullptr;
     Button* backButton = nullptr;
     Button* nextButton = nullptr;
+    Button* previousTrackButton = nullptr;
+    Button* nextTrackButton = nullptr;
+    Button* shuffleButton = nullptr;
+    Button* repeatButton = nullptr;
     CadranIcon* placeholder = nullptr;
     Image* image = nullptr;
     Visualizer* visualizer = nullptr;
@@ -601,18 +790,30 @@ struct MusicPlayer::Playback {
     int audioFrequency = 0;
     int timelineProgress = -1;
     bool ended = false;
+    bool desiredPaused = false;
+    std::optional<double> requestedPosition;
     int lastSecond = -1;
     bool lastPlaying = false;
     bool lastEnded = false;
     std::atomic<bool> cancelled{false};
     std::future<std::string> audioJob;
     std::future<TrackExtras> extrasJob;
+    jellyfin::Session session;
+    std::vector<jellyfin::Item> queue;
+    std::vector<std::size_t> order;
+    std::size_t current=0,cursor=0;
+    bool shuffled=false;
+    MusicPlayer::RepeatMode repeat=MusicPlayer::RepeatMode::Off;
+    std::mt19937 random{static_cast<std::mt19937::result_type>(Clock::now().time_since_epoch().count())};
 };
 
 MusicPlayer::MusicPlayer(const jellyfin::Session& session, const jellyfin::Item& item)
-    : aurore::Box(aurore::Axis::COLUMN), player(std::make_unique<Playback>(*this, session, item))
+    : MusicPlayer(session,std::vector<jellyfin::Item>{item},0)
 {
 }
+
+MusicPlayer::MusicPlayer(const jellyfin::Session& session,std::vector<jellyfin::Item> queue,std::size_t initialIndex)
+    : aurore::Box(aurore::Axis::COLUMN),player(std::make_unique<Playback>(*this,session,std::move(queue),initialIndex)) {}
 
 MusicPlayer::~MusicPlayer() = default;
 
@@ -630,3 +831,18 @@ void MusicPlayer::wait()
 {
     player->wait();
 }
+
+void MusicPlayer::setPaused(bool paused) {player->setPaused(paused);}
+bool MusicPlayer::seekTo(double seconds) {return player->seekTo(seconds);}
+double MusicPlayer::position() const {return player->requestedPosition.value_or(player->elapsed());}
+bool MusicPlayer::isPaused() const {return player->desiredPaused;}
+bool MusicPlayer::appendTracks(std::vector<jellyfin::Item> tracks, bool playNext) {return player->appendTracks(std::move(tracks), playNext);}
+bool MusicPlayer::nextTrack() {return player->moveTrack(1);}
+bool MusicPlayer::previousTrack() {return player->moveTrack(-1);}
+void MusicPlayer::setShuffle(bool enabled) {player->setShuffle(enabled);}
+bool MusicPlayer::shuffle() const {return player->shuffled;}
+void MusicPlayer::setRepeatMode(RepeatMode mode) {player->repeat=mode;player->updateQueue();}
+MusicPlayer::RepeatMode MusicPlayer::repeatMode() const {return player->repeat;}
+std::size_t MusicPlayer::queueIndex() const {return player->current;}
+std::size_t MusicPlayer::queueSize() const {return player->queue.size();}
+const jellyfin::Item& MusicPlayer::currentTrack() const {return player->queue[player->current];}

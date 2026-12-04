@@ -1,0 +1,16 @@
+[v] vd: Trying hardware decoding via h264-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Trying hardware decoding via h264-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Trying hardware decoding via h264-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Trying hardware decoding via hevc-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Trying hardware decoding via hevc-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Trying hardware decoding via h264-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Trying hardware decoding via h264-nvtegra.
+[info] vd: Using hardware decoding (nvtegra).
+[v] vd: Using software decoding.
+[v] vd: Using software decoding.

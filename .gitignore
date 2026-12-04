@@ -5,3 +5,5 @@
 /jellyfin_nx.nro
 /sdmc:/
 /.env
+__pycache__/
+*.py[cod]

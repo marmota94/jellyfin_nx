@@ -242,5 +242,8 @@
   "video_codec": "Video codec",
   "view_details": "View details",
   "watch_progress": "{}% watched",
-  "watched": "Watched"
+  "watched": "Watched",
+  "offline_library": "Offline library",
+  "add_account": "Add server or account",
+  "phone_remote": "Allow phone remote control"
 }

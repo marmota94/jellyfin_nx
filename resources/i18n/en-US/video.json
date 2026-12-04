@@ -30,5 +30,13 @@
   "debug_audio": "Decoded: {} Hz · Output: {} / {} Hz",
   "debug_timing": "Position: {} · Dropped frames: {}",
   "text_subtitle_failed": "Could not load text subtitles.",
-  "subtitle_unavailable_locally": "This subtitle cannot be rendered by the player for the current stream. Choose a text subtitle."
+  "subtitle_unavailable_locally": "This subtitle cannot be rendered by the player for the current stream. Choose a text subtitle.",
+  "chapters": "Chapters",
+  "subtitle_delay": "Subtitle delay (positive = later)",
+  "skip_segment": "Skip intro / credits",
+  "no_chapters": "This video has no chapter metadata.",
+  "no_segment": "No intro or credits segment at this position.",
+  "autoplay": "Automatically play next episode",
+  "episode_limit": "Episodes per session (Off = unlimited)",
+  "autoplay_countdown": "Next episode in {} seconds"
 }

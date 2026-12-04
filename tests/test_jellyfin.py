@@ -81,6 +81,55 @@ class Jellyfin(BaseHTTPRequestHandler):
             return self.reply(401)
 
         query = parse_qs(path.query)
+        if path.path == "/jellyfin/Playlists/playlist-order/Items":
+            assert query["UserId"] == ["viewer-id"]
+            assert query["Fields"] == ["Overview"] and query["EnableUserData"] == ["true"]
+            assert set(query) == {"UserId", "StartIndex", "Limit", "Fields", "EnableUserData"}
+            start, limit = int(query["StartIndex"][0]), int(query["Limit"][0])
+            entries = [item("track-b", "B", "Audio"), item("track-a", "A", "Audio"),
+                       item("track-b", "B", "Audio")]
+            return self.reply(200, {"Items": entries[start:start + limit], "TotalRecordCount": 3})
+        if path.path == "/jellyfin/Items/metadata-item":
+            profile = {"Width": 160, "Height": 90, "TileWidth": 2, "TileHeight": 2,
+                       "ThumbnailCount": 8, "Interval": 10000}
+            return self.reply(200, item("metadata-item", "Metadata", "Movie", RunTimeTicks=6_000_000_000,
+                UserData=self.user_data("metadata-item"),
+                Chapters=[{"StartPositionTicks": 0, "Name": "Opening", "ImageTag": "chapter-tag"},
+                          {"StartPositionTicks": -1},
+                          {"StartPositionTicks": 1_200_000_000, "ImageTag": "chapter-tag-2"},
+                          {"StartPositionTicks": 1_300_000_000, "ImageTag": "bad&tag"},
+                          {"StartPositionTicks": 100}, {"StartPositionTicks": 6_000_000_000}],
+                Trickplay={"source-id": {"160": profile, "161": profile,
+                           "320": {**profile, "Width": 320, "TileWidth": 20},
+                           "0": {**profile, "Width": 0}}, "bad&source": {"160": profile}}))
+        if path.path == "/jellyfin/Items/AABBCCDD-1122-3344-5566-778899AABBCC":
+            return self.reply(200, item("aabbccdd112233445566778899aabbcc", "UUID", "Movie"))
+        if path.path == "/jellyfin/MediaSegments/missing":
+            return self.reply(404)
+        if path.path == "/jellyfin/MediaSegments/metadata-item":
+            return self.reply(200, {"Items": [
+                {"Id": "outro", "Type": "Outro", "StartTicks": 5_000_000_000, "EndTicks": 6_000_000_000},
+                {"Id": "intro", "Type": "Intro", "StartTicks": 0, "EndTicks": 100_000_000},
+                {"Id": "invalid", "Type": "Intro", "StartTicks": 20, "EndTicks": 10},
+                {"Id": "negative", "Type": "Intro", "StartTicks": -1, "EndTicks": 10},
+                {"Id": "unknown", "Type": "Unknown", "StartTicks": 0, "EndTicks": 10},
+                {"Id": "bad&id", "Type": "Intro", "StartTicks": 0, "EndTicks": 10}]})
+        if path.path.startswith("/jellyfin/Items/metadata-item/Images/Chapter/"):
+            index = path.path.rsplit("/", 1)[1]
+            assert index in ("0", "2")
+            assert query == {"tag": ["chapter-tag" if index == "0" else "chapter-tag-2"], "maxWidth": ["320"], "maxHeight": ["180"],
+                             "quality": ["80"], "format": ["Jpg"]}
+            return self.reply_image((20, 40, 80))
+        if path.path.startswith("/jellyfin/Items/missing/Images/Chapter/"):
+            return self.reply(404)
+        if path.path.startswith("/jellyfin/Items/oversized/Images/Chapter/"):
+            return self.reply(200, "x" * (300 * 1024))
+        if path.path.startswith("/jellyfin/Videos/metadata-item/Trickplay/"):
+            assert path.path == "/jellyfin/Videos/metadata-item/Trickplay/160/1.jpg"
+            assert query == {"mediaSourceId": ["source-id"]}
+            return self.reply_image((20, 40, 80))
+        if path.path.startswith("/jellyfin/Videos/missing/Trickplay/"):
+            return self.reply(404)
         posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107),
                    "show-1": (21, 90, 122), "album-1": (29, 52, 106), "actor-1": (14, 37, 83),
                    "episode-1": (58, 41, 92)}
@@ -383,6 +432,19 @@ class Jellyfin(BaseHTTPRequestHandler):
                 return self.reply(401)
             self.server.signed_in = True
             return self.reply(200, {"User": {"Id": "viewer-id"}, "AccessToken": "mock-token"})
+        if 'DeviceId="metadata-fixture"' in authorization and self.path == "/jellyfin/Sessions/Playing/Stopped":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert body == {"ItemId": "metadata-item", "PositionTicks": 125_000_000, "Failed": False}
+            self.server.offline_stops = getattr(self.server, "offline_stops", 0) + 1
+            return self.reply(204)
+        if 'DeviceId="metadata-fixture"' in authorization and self.path.endswith("/PlaybackInfo"):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            profile = body["DeviceProfile"]["DirectPlayProfiles"][0]
+            assert profile["VideoCodec"] == "hevc" and profile["AudioCodec"] == "aac"
+            assert body["MediaSourceId"] == "source-id"
+            self.server.hevc_requests = getattr(self.server, "hevc_requests", 0) + 1
+            return self.reply(200, {"PlaySessionId": "hevc-session", "MediaSources": [
+                {"Id": "source-id", "SupportsDirectPlay": True}]})
         playback_fixture = 'DeviceId="device"' in authorization
         if self.path.endswith("/PlaybackInfo"):
             assert self.authenticated()
@@ -396,6 +458,7 @@ class Jellyfin(BaseHTTPRequestHandler):
             assert body["StartTimeTicks"] == 122500000
             assert body["AudioStreamIndex"] == 1 and body["SubtitleStreamIndex"] == -1
             profiles = body["DeviceProfile"]["DirectPlayProfiles"]
+            assert profiles[0]["VideoCodec"] == "h264"
             assert profiles[0]["Container"] == ("mkv" if self.path.endswith("movie-03/PlaybackInfo") else "mp4")
             if self.path.endswith("movie-02/PlaybackInfo"):
                 return self.reply(200, {"PlaySessionId": "remote-id", "MediaSources": [
@@ -438,6 +501,77 @@ class Jellyfin(BaseHTTPRequestHandler):
         pass
 
 
+
+METADATA_TEST = r"""
+#include "jellyfin.hpp"
+#include <curl/curl.h>
+#include <cassert>
+#include <limits>
+int main(int, char** argv) {
+    assert(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK);
+    auto session = jellyfin::signIn(argv[1], "metadata-fixture", "viewer", "p\"ass");
+    const auto playlist=jellyfin::playlistTracks(session,"playlist-order",0,3);
+    assert(playlist.total==3 && playlist.items.size()==3);
+    assert(playlist.items[0].id=="track-b" && playlist.items[1].id=="track-a" && playlist.items[2].id=="track-b");
+    for(int i=0;i<3;++i)assert(playlist.items[i].queuePosition==i);
+    const auto nextPage=jellyfin::playlistTracks(session,"playlist-order",1,2);
+    assert(nextPage.total==3 && nextPage.items.size()==2);
+    assert(nextPage.items[0].id=="track-a" && nextPage.items[0].queuePosition==1);
+    assert(nextPage.items[1].id=="track-b" && nextPage.items[1].queuePosition==2);
+    for(const auto& [start,limit]: {std::pair{-1,1},std::pair{1000001,1},std::pair{0,0},std::pair{0,101}}){
+        bool rejected=false;try{jellyfin::playlistTracks(session,"playlist-order",start,limit);}
+        catch(const jellyfin::Error&){rejected=true;}assert(rejected);
+    }
+    auto item = jellyfin::itemById(session, "metadata-item");
+    auto details = jellyfin::mediaDetails(session, item);
+    assert(details.chapters.size() == 3 && details.chapters[0].index == 0);
+    assert(details.chapters[1].index == 2 && details.chapters[1].startSeconds == 120);
+    assert(details.chapters[1].name == "Chapter 3" && details.chapters[2].imageTag.empty());
+    assert(jellyfin::chapterImage(session, item, details.chapters[0]).starts_with("\x89PNG"));
+    assert(jellyfin::chapterImage(session, item, details.chapters[1]).starts_with("\x89PNG"));
+    assert(jellyfin::chapterImage(session, item, details.chapters[2]).empty());
+    auto missing = item; missing.id = "missing";
+    assert(jellyfin::chapterImage(session, missing, details.chapters[0]).empty());
+    auto oversized = item; oversized.id = "oversized";
+    bool failed = false;
+    try { jellyfin::chapterImage(session, oversized, details.chapters[0]); } catch (const jellyfin::Error&) { failed=true; }
+    assert(failed);
+    auto segments = jellyfin::mediaSegments(session, item);
+    assert(segments.size()==2 && segments[0].type=="Intro" && segments[0].startSeconds==0);
+    assert(segments[1].type=="Outro" && segments[1].endSeconds==600);
+    assert(jellyfin::mediaSegments(session, missing).empty());
+    assert(jellyfin::itemById(session,"AABBCCDD-1122-3344-5566-778899AABBCC").id=="aabbccdd112233445566778899aabbcc");
+    assert(details.trickplay.size()==1);
+    auto profile = details.trickplay[0];
+    assert(profile.width==160 && profile.tileWidth==2 && profile.intervalMs==10000);
+    assert(jellyfin::trickplayImage(session,item,profile,1).starts_with("\x89PNG"));
+    assert(jellyfin::trickplayImage(session,item,profile,2).empty());
+    assert(jellyfin::trickplayImage(session,missing,profile,0).empty());
+    auto badProfile=profile;badProfile.tileWidth=std::numeric_limits<int>::max();
+    assert(jellyfin::trickplayImage(session,item,badProfile,0).empty());
+    std::atomic<bool> cancel{true};
+    for(int test=0;test<5;++test){failed=false;try {
+        if(test==0)jellyfin::mediaDetails(session,item,&cancel);
+        if(test==1)jellyfin::mediaSegments(session,item,&cancel);
+        if(test==2)jellyfin::chapterImage(session,item,details.chapters[0],&cancel);
+        if(test==3)jellyfin::trickplayImage(session,item,profile,1,&cancel);
+        if(test==4)jellyfin::itemById(session,item.id,&cancel);
+    }catch(const jellyfin::Error&){failed=true;}assert(failed);}
+    jellyfin::MediaVersion version;version.id="source-id";version.container="mp4";version.videoCodec="hevc";
+    version.width=1920;version.height=1080;version.audio.push_back({1,"","eng","aac",2,48000});
+    jellyfin::VideoOptions options;options.videoBitrate=jellyfin::VideoBitrateOriginal;
+    assert(jellyfin::negotiateVideoSource(session,item,&version,"eng","off",options).directPlay);
+    version.videoCodec="vp9";
+    assert(!jellyfin::negotiateVideoSource(session,item,&version,"eng","off",options).directPlay);
+    jellyfin::syncOfflineProgress(session,item,12.5,false);
+    assert(!jellyfin::mediaDetails(session,item).played);
+    jellyfin::syncOfflineProgress(session,item,12.5,true);
+    assert(jellyfin::mediaDetails(session,item).played);
+    // Existing mark-played endpoint must only be used for completed playback.
+    jellyfin::signOut(session);
+}
+"""
+
 def main():
     check_catalogs()
     ui = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
@@ -458,6 +592,15 @@ def main():
                             "-o", str(binary), *flags],
                            check=True, cwd=ROOT)
 
+        if ui is None:
+            metadata_source = work / "metadata_test.cpp"
+            metadata_source.write_text(METADATA_TEST)
+            metadata_binary = work / "metadata_test"
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23", "-Wall", "-Wextra", "-Werror",
+                            "-D__SWITCH__", "-Isource", "-Ivendor/aurore/library/include/aurore/extern",
+                            str(metadata_source), "source/jellyfin.cpp", "source/diagnostics.cpp",
+                            "-o", str(metadata_binary), *flags], check=True, cwd=ROOT)
+
         with ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin) as secure,              ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin) as plain:
             secure.signed_in = plain.signed_in = False
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -475,6 +618,10 @@ def main():
                         log.truncate(256 * 1024)
                     subprocess.run([str(binary), https, f"http://127.0.0.1:{plain.server_port}/jellyfin",
                                     https.replace("localhost", "127.0.0.1")], check=True, cwd=work, timeout=20)
+                    assert not secure.signed_in
+                    subprocess.run([str(metadata_binary), https], check=True, cwd=work, timeout=20)
+                    assert secure.offline_stops == 2 and secure.hevc_requests == 1
+                    assert secure.user_flags[("PlayedItems", "metadata-item")]
                     assert not secure.signed_in
                     assert (logs / "jellyfin-nx.previous.log").stat().st_size == 256 * 1024
                     log_text = (logs / "jellyfin-nx.log").read_text()
