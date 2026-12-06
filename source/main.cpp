@@ -3638,14 +3638,26 @@ private:
     void aboutScreen()
     {
         body->addView(cadran::kit::display("app/about_title"_i18n, 34));
+        auto* content = scroll(body, ScrollingBehavior::NATURAL);
+        preferred = static_cast<ScrollingFrame*>(content->getParent());
+        preferred->setAccessibilityLabel("app/about_title"_i18n);
         auto* card = cadran::kit::top_card(false);
         card->setGap(10);
-        body->addView(card);
+        content->addView(card);
         card->addView(cadran::kit::kicker("info", "app/homebrew"_i18n));
         card->addView(cadran::kit::display(std::string("Jellyfin NX  v") + AppVersion, 24));
         card->addView(cadran::kit::label("app/about_description"_i18n, 18));
         if (dashboard && !dashboard->serverVersion.empty())
             card->addView(cadran::kit::label(getStr("app/connected_version", dashboard->serverVersion), 17, "cadran/text2"));
+
+        auto* credits = cadran::kit::top_card(false);
+        credits->setGap(8);
+        content->addView(credits);
+        credits->addView(cadran::kit::display("app/about_credits"_i18n, 22));
+        for (const auto* key : {"app/credit_ui", "app/credit_playback", "app/credit_platform",
+                                "app/credit_network", "app/credit_data", "app/credit_artwork",
+                                "app/credit_license"})
+            credits->addView(cadran::kit::label(getStr(key), 17, "cadran/text2"));
     }
 
     void render()
