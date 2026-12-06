@@ -242,6 +242,8 @@ int main(int argc, char** argv)
     jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Start, 12.25, false, directOptions);
     jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Progress, 20, true, directOptions);
     jellyfin::reportVideoPlayback(session, movies.items[0], direct, jellyfin::PlaybackEvent::Stop, 30, false, directOptions);
+    const auto resumedDetails = jellyfin::mediaDetails(session, movies.items[0]);
+    assert(resumedDetails.playbackPositionSeconds == 30);
     auto remoteItem = movies.items[0];
     remoteItem.id = "movie-02";
     const auto fallback = jellyfin::negotiateVideoSource(session, remoteItem, &secondary, "eng", "off", directOptions);

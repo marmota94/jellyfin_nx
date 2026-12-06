@@ -25,13 +25,15 @@ def method(signature):
 
 
 methods = "\n".join(method(s) for s in (
-    "    void prepareExit()", "    void wait()", "    void sendPlayback(", "    void finishVideo("))
+    "    void prepareExit()", "    void wait()", "    void sendPlayback(",
+    "    void rememberVideoPosition(", "    void finishVideo("))
 player_source = (root / "source/video_player.cpp").read_text()
 stream_source = player_source[player_source.index("struct StreamSource {"):player_source.index("struct StreamSlot {")]
 loop_start = source.index("    auto beforeUiDestruction =")
 loop_end = source.index("    diagnostics::log(\"app\", \"shutdown\");", loop_start)
 loop = source[loop_start:loop_end]
 program = r'''
+#include <algorithm>
 #include <future>
 #include <memory>
 #include <optional>
@@ -48,10 +50,16 @@ struct Payload {};
 namespace jellyfin {
 enum class PlaybackEvent {Start, Progress, Stop};
 struct Error:std::exception { long status=0; };
+struct Item {std::string id;double playbackPositionSeconds=0;int progress=0;bool played=false;};
+struct Page {std::vector<Item> items;};
+struct HomeFeed {Page resume,nextUp,movies,favorites;};
 int completed=0;
-void reportVideoPlayback(std::shared_ptr<Payload>,int,int,PlaybackEvent,double,bool,int) {
+std::optional<double> stoppedAt;
+void reportVideoPlayback(std::shared_ptr<Payload>,const Item&,int,PlaybackEvent event,double position,bool,int) {
+ if(event==PlaybackEvent::Stop) stoppedAt=position;
  ++completed; if(completed%7==0) throw Error{};
 }
+void releaseConnections() {}
 }
 struct Player {
  double position() const {return pos;} bool isPaused() const {return paused;} bool isEnded() const {return false;}
@@ -64,12 +72,17 @@ struct App {
  Player* video=nullptr; void* music=nullptr;
  std::unique_ptr<int> remote; std::string offlineName; unsigned autoplayGeneration=0; void* autoplayDialog=nullptr;
  std::shared_ptr<Payload> session;
- int selected=0,videoOptions=0; std::optional<int> videoStream=1;
- std::shared_future<void> playbackJob,subtitleJob,downloadJob,job,homeJob,autoUpdateJob;
+ jellyfin::Item selected{"episode"};
+ jellyfin::Page itemPage;
+ std::optional<jellyfin::HomeFeed> dashboard;
+ std::string lastStoppedVideo;
+ int videoOptions=0; std::optional<int> videoStream=1;
+ std::shared_future<void> playbackJob,subtitleJob,downloadJob,job,homeJob,autoUpdateJob,offlineSync,previewJob;
  std::shared_ptr<Progress> downloadProgress=std::make_shared<Progress>();
  std::shared_ptr<std::atomic<bool>> detailsCancellation;
  Waiter posters;
  bool videoReported=true,videoFinished=false,refreshAfterPlayback=false;
+ double videoDuration() const {return 175;}
  std::chrono::steady_clock::time_point nextPlaybackReport;
  void tick() {}
 ''' + methods + r'''
@@ -100,10 +113,16 @@ int main() {
  }
  assert(jellyfin::completed==100);app.playbackJob={};
  for(auto& p:refs) assert(p.expired());
- app.session=std::make_shared<Payload>();deleting=app.video;
+ app.session=std::make_shared<Payload>();deleting=app.video;app.video->pos=87.5;
+ app.itemPage.items={app.selected,{"other",15}};
+ app.dashboard.emplace().resume.items={app.selected};
 ''' + loop + r'''
  assert(app.video==nullptr && !app.videoReported && !exitEvent.callback);
- std::cout<<"PASS: 100 ordered reports, error-path retention, and pre-destruction shutdown\n";
+ assert(jellyfin::completed==101 && jellyfin::stoppedAt==87.5);
+ assert(app.selected.playbackPositionSeconds==87.5 && app.selected.progress==50);
+ assert(app.itemPage.items[0].playbackPositionSeconds==87.5 && app.itemPage.items[1].playbackPositionSeconds==15);
+ assert(app.dashboard->resume.items[0].playbackPositionSeconds==87.5);
+ std::cout<<"PASS: ordered reports, error-path retention, and final position before shutdown\n";
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

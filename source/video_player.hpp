@@ -11,6 +11,8 @@
 
 enum class VideoSetting { Audio, Subtitles, Quality, Replay, Retry, SeekBack, SeekForward, NextEpisode, Chapters, SubtitleDelay, SkipSegment };
 
+bool renderSubtitlePreview(aurore::Image& image, const std::string& text, int size, int backgroundPercent);
+
 class VideoPlayer : public aurore::Box {
 public:
     VideoPlayer(const std::string& url, const std::string& authorization, const std::string& title,

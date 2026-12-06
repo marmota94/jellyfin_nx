@@ -1008,6 +1008,7 @@ MediaDetails mediaDetails(const Session& session, const Item& item, const std::a
         result.unwatched = getIndex(*userData, "UnplayedItemCount").value_or(result.unwatched);
         result.played = getFlag(*userData, "Played", result.played);
         result.favorite = getFlag(*userData, "IsFavorite", result.favorite);
+        result.playbackPositionSeconds = getTicks(*userData, "PlaybackPositionTicks") / TicksPerSecond;
     }
     if (const auto trailers = document.find("RemoteTrailers");
         trailers != document.end() && trailers->is_array()) {

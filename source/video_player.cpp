@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include <tuple>
 #include <utility>
 
+#include <ass/ass.h>
 #include <curl/curl.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
@@ -34,6 +36,15 @@
 namespace {
 
 using namespace aurore;
+
+struct SubtitleStyle {
+    int size;
+    unsigned alpha;
+
+    SubtitleStyle(int size, int backgroundPercent)
+        : size(std::clamp(size, 20, 48)), alpha(std::clamp(backgroundPercent, 0, 100) * 255 / 100) {}
+};
+
 struct StreamSource {
     StreamSource(const std::string& url, const std::string& authorization, std::uint64_t generation, bool seekable)
         : url(url), authorization(authorization), seekable(seekable), uri("jellyfinnx://video-" + std::to_string(generation) + ".mp4") {}
@@ -368,7 +379,136 @@ void setControlIcon(Button* button, const char* glyph, const std::string& label)
     button->updateActionHint(BUTTON_A, label);
 }
 
+class PlaybackGraph : public View {
+public:
+    PlaybackGraph(NVGcolor color, double minimumScale) : color(color), minimumScale(minimumScale)
+    {
+        setMinWidth(340);
+        setHeight(42);
+    }
+
+    void append(std::optional<double> sample, std::size_t elapsedSeconds)
+    {
+        const auto count = std::min(elapsedSeconds, samples.size());
+        std::shift_left(samples.begin(), samples.end(), count);
+        std::fill(samples.end() - count, samples.end(), std::nullopt);
+        samples.back() = sample;
+    }
+
+    void clear() { samples = {}; }
+    std::optional<double> latest() const { return samples.back(); }
+
+    double scale() const
+    {
+        double maximum = minimumScale;
+        for (const auto sample : samples)
+            maximum = std::max(maximum, sample.value_or(0));
+        return std::ceil(maximum);
+    }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height, Style, FrameContext*) override
+    {
+        const float spacing = width / samples.size();
+        const double maximum = scale();
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, width, height, 4);
+        nvgFillColor(vg, a(nvgRGBA(255, 255, 255, 22)));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            if (!samples[i])
+                continue;
+            const float bar = 2 + static_cast<float>(*samples[i] / maximum) * (height - 6);
+            nvgRoundedRect(vg, x + (i + 0.2f) * spacing, y + height - 2 - bar, spacing * 0.6f, bar, 1);
+        }
+        nvgFillColor(vg, a(color));
+        nvgFill(vg);
+    }
+
+private:
+    std::array<std::optional<double>, 30> samples{};
+    NVGcolor color;
+    double minimumScale;
+};
+
 } // namespace
+
+bool renderSubtitlePreview(aurore::Image& view, const std::string& text, int size, int backgroundPercent)
+{
+    const SubtitleStyle style(size, backgroundPercent);
+    constexpr int width = 640, videoHeight = 720, previewHeight = 116;
+    const std::unique_ptr<ASS_Library, decltype(&ass_library_done)> library(ass_library_init(), ass_library_done);
+    if (!library)
+        return false;
+
+#ifdef __SWITCH__
+    // Aurore holds the shared-font service open. devkitPro's mpv uses this same font.
+    constexpr auto font = "nintendo_udsg-r_std_003";
+    PlFontData data{};
+    if (R_FAILED(plGetSharedFontByType(&data, PlSharedFontType_Standard)))
+        return false;
+    ass_add_font(library.get(), font, static_cast<const char*>(data.address), data.size);
+#else
+    constexpr auto font = "sans-serif";
+#endif
+    const std::unique_ptr<ASS_Renderer, decltype(&ass_renderer_done)> renderer(
+        ass_renderer_init(library.get()), ass_renderer_done);
+    if (!renderer)
+        return false;
+    ass_set_fonts(renderer.get(), nullptr, font, ASS_FONTPROVIDER_AUTODETECT, nullptr, 1);
+    ass_set_frame_size(renderer.get(), width, videoHeight);
+
+    // Use FFmpeg's 288-unit SRT script height, as mpv does for plain-text tracks.
+    constexpr int scriptHeight = 288;
+    constexpr double scriptScale = double(scriptHeight) / videoHeight;
+    auto script = std::format(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: {}\nPlayResY: {}\n"
+        "ScaledBorderAndShadow: yes\nYCbCr Matrix: None\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, "
+        "Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,{},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&H{:02X}000000,"
+        "0,0,0,0,100,100,0,0,{},{:.2f},0,2,7,7,8,1\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{}\n",
+        width * scriptHeight / videoHeight, scriptHeight, font, style.size * scriptScale,
+        255 - style.alpha, style.alpha ? 4 : 1, 3 * scriptScale, text);
+    const std::unique_ptr<ASS_Track, decltype(&ass_free_track)> track(
+        ass_read_memory(library.get(), script.data(), script.size(), nullptr), ass_free_track);
+    if (!track)
+        return false;
+
+    const auto* layer = ass_render_frame(renderer.get(), track.get(), 0, nullptr);
+    if (!layer)
+        return false;
+    std::vector<unsigned char> pixels(width * previewHeight * 4);
+    for (; layer; layer = layer->next) {
+        const int top = layer->dst_y - (videoHeight - previewHeight);
+        const int opacity = 255 - (layer->color & 0xff);
+        for (int y = std::max(0, -top); y < std::min(layer->h, previewHeight - top); ++y) {
+            for (int x = std::max(0, -layer->dst_x); x < std::min(layer->w, width - layer->dst_x); ++x) {
+                const int alpha = (layer->bitmap[y * layer->stride + x] * opacity + 127) / 255;
+                auto* pixel = &pixels[((top + y) * width + layer->dst_x + x) * 4];
+                for (int channel = 0; channel < 3; ++channel) {
+                    const int color = (layer->color >> (24 - 8 * channel)) & 0xff;
+                    pixel[channel] = (color * alpha + pixel[channel] * (255 - alpha) + 127) / 255;
+                }
+                pixel[3] = alpha + (pixel[3] * (255 - alpha) + 127) / 255;
+            }
+        }
+    }
+    const int texture = nvgCreateImageRGBA(Application::getNVGContext(), width, previewHeight,
+                                           NVG_IMAGE_PREMULTIPLIED, pixels.data());
+    if (!texture)
+        return false;
+    view.setHeight(previewHeight);
+    view.setWidthPercentage(100);
+    view.setMaxWidth(width);
+    view.innerSetImage(texture);
+    view.setFreeTexture(true);
+    return true;
+}
 
 struct VideoPlayer::Playback {
     Playback(VideoPlayer& view, const std::string& url, const std::string& authorization, const std::string& title,
@@ -560,6 +700,22 @@ struct VideoPlayer::Playback {
             debugPanel->addView(line);
         }
         debugLines.back()->setId("video-debug-status");
+        auto* graphHeading = new Label();
+        graphHeading->setFontSize(16);
+        graphHeading->setTextColor(nvgRGB(255, 255, 255));
+        graphHeading->setText("video/debug_history"_i18n);
+        debugPanel->addView(graphHeading);
+        for (auto*& label : graphLabels) {
+            label = new Label();
+            label->setFontSize(16);
+            label->setTextColor(nvgRGB(255, 255, 255));
+        }
+        bufferGraph = new PlaybackGraph(nvgRGB(99, 225, 208), 1);
+        syncGraph = new PlaybackGraph(nvgRGB(255, 192, 111), 50);
+        debugPanel->addView(graphLabels[0]);
+        debugPanel->addView(bufferGraph);
+        debugPanel->addView(graphLabels[1]);
+        debugPanel->addView(syncGraph);
         debugPanel->setVisibility(Visibility::GONE);
         view.addView(debugPanel);
 
@@ -620,6 +776,7 @@ struct VideoPlayer::Playback {
 
     void stop()
     {
+        inhibitScreenDimming(false);
         logPerformance(true);
         loaded = false;
         if (streams.current)
@@ -771,13 +928,13 @@ struct VideoPlayer::Playback {
     {
         if (!handle)
             return;
-        const auto fontSize = std::to_string(std::clamp(size, 20, 48));
+        const SubtitleStyle style(size, backgroundPercent);
+        const auto fontSize = std::to_string(style.size);
         char color[10];
-        std::snprintf(color, sizeof(color), "#%02X000000",
-                      static_cast<unsigned>(std::clamp(backgroundPercent, 0, 100) * 255 / 100));
+        std::snprintf(color, sizeof(color), "#%02X000000", style.alpha);
         mpv_set_property_string(handle, "sub-font-size", fontSize.c_str());
         mpv_set_property_string(handle, "sub-back-color", color);
-        mpv_set_property_string(handle, "sub-border-style", backgroundPercent > 0 ? "background-box" : "outline-and-shadow");
+        mpv_set_property_string(handle, "sub-border-style", style.alpha ? "background-box" : "outline-and-shadow");
     }
 
     std::string streamResolution() const
@@ -825,10 +982,37 @@ struct VideoPlayer::Playback {
         return {audioTracks, selectedTracks};
     }
 
+    using Clock = std::chrono::steady_clock;
+
+    bool sampleDebugGraphs(Clock::time_point now)
+    {
+        if (debugSampled == Clock::time_point{})
+            debugSampled = now - std::chrono::seconds(1);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - debugSampled);
+        if (elapsed.count() < 1)
+            return false;
+        debugSampled += elapsed;
+        const auto read = [this](const char* property, double multiplier) -> std::optional<double> {
+            double value = 0;
+            if (state == State::Playing && mpv_get_property(handle, property, MPV_FORMAT_DOUBLE, &value) >= 0 &&
+                std::isfinite(value) && std::abs(value * multiplier) <= 1'000'000'000)
+                return std::abs(value * multiplier);
+            return std::nullopt;
+        };
+        bufferGraph->append(read("demuxer-cache-duration", 1), elapsed.count());
+        syncGraph->append(read("avsync", 1000), elapsed.count());
+        return true;
+    }
+
     void updateDebugPanel()
     {
-        debugUpdated = Clock::now();
         debugLines[5]->setText(status->getFullText());
+        const auto latest = [](const PlaybackGraph& graph) {
+            const auto sample = graph.latest();
+            return sample ? std::format("{:.1f}", *sample) : std::string{"—"};
+        };
+        graphLabels[0]->setText(getStr("video/debug_buffer_graph", latest(*bufferGraph), bufferGraph->scale()));
+        graphLabels[1]->setText(getStr("video/debug_sync_graph", latest(*syncGraph), syncGraph->scale()));
         if (!handle || !streams.current)
             return;
         const auto number = [this](const char* name) {
@@ -870,8 +1054,6 @@ struct VideoPlayer::Playback {
         if (mpv_get_property(handle, "audio-out-params/samplerate", MPV_FORMAT_INT64, &rate) >= 0)
             diagnostics::log("video", "audio_device_rate", static_cast<long>(rate));
     }
-
-    using Clock = std::chrono::steady_clock;
 
     void logPerformance(bool flush = false)
     {
@@ -1085,7 +1267,7 @@ struct VideoPlayer::Playback {
             else if (!scrubPosition && now - lastInput >= std::chrono::seconds(3))
                 hideControls();
         }
-        if (debugPanel->getVisibility() == Visibility::VISIBLE && Clock::now() - debugUpdated >= std::chrono::seconds(1))
+        if (sampleDebugGraphs(Clock::now()) && debugPanel->getVisibility() == Visibility::VISIBLE)
             updateDebugPanel();
         logPerformance();
         if (!renderer)
@@ -1162,10 +1344,13 @@ private:
     Box* overlay = nullptr;
     Box* debugPanel = nullptr;
     std::array<Label*, 6> debugLines{};
+    std::array<Label*, 2> graphLabels{};
+    PlaybackGraph* bufferGraph = nullptr;
+    PlaybackGraph* syncGraph = nullptr;
     Image* seekPreview = nullptr;
     double userSubtitleDelay = 0;
     std::int64_t externalSubtitleId = -1;
-    Clock::time_point debugUpdated{};
+    Clock::time_point debugSampled{};
     Box* progressTrack = nullptr;
     Rectangle* progress = nullptr;
     Button* button = nullptr;
@@ -1226,6 +1411,7 @@ private:
     bool loaded = false;
     bool paused = false;
     bool buffering = false;
+    bool screenDimmingInhibited = false;
     std::optional<double> scrubPosition;
     std::string setupError;
 
@@ -1477,6 +1663,9 @@ private:
             mpv_set_property(handle, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
         }
         openedAt = Clock::now();
+        bufferGraph->clear();
+        syncGraph->clear();
+        debugSampled = {};
         diagnostics::log("video", "loading");
         loadCommand = id;
         awaitingStart = true;
@@ -1568,8 +1757,15 @@ private:
         }
     }
 
+    void inhibitScreenDimming(bool inhibit)
+    {
+        if (std::exchange(screenDimmingInhibited, inhibit) != inhibit)
+            Application::getPlatform()->disableScreenDimming(inhibit, "Video playback", "Jellyfin NX");
+    }
+
     void showState()
     {
+        inhibitScreenDimming(state == State::Playing);
         showControls();
         showStatus();
         const bool canRetry = loaded && (selectSetting || streams.current);

@@ -129,6 +129,7 @@ struct MediaDetails {
     bool played = false;
     bool favorite = false;
     double runtimeSeconds = 0;
+    std::optional<double> playbackPositionSeconds;
     std::vector<Chapter> chapters;
     std::vector<Trickplay> trickplay;
 };

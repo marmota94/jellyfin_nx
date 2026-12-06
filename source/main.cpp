@@ -444,6 +444,7 @@ private:
     bool videoFallbackAttempted = false;
     bool refreshAfterPlayback = false;
     std::shared_future<void> playbackJob;
+    std::string lastStoppedVideo;
     std::chrono::steady_clock::time_point nextPlaybackReport;
     VideoPlayer* video = nullptr;
     size_t mediaVersion = 0;
@@ -1058,6 +1059,9 @@ private:
                 videoOptions.separateSubtitle = !externalSubtitle.empty();
                 videoStream = std::move(reply.videoSource);
                 if (videoStream) {
+                    if (video)
+                        video->stop();
+                    video = nullptr;
                     videoOptions.subtitleIndex = videoStream->subtitleIndex;
                     screen = Screen::Video;
                 }
@@ -1123,6 +1127,8 @@ private:
             case Operation::Details:
                 selected.played = reply.details.played;
                 selected.favorite = reply.details.favorite;
+                if (reply.details.playbackPositionSeconds)
+                    selected.playbackPositionSeconds = *reply.details.playbackPositionSeconds;
                 segments = std::move(reply.segments);
                 media = std::move(reply.details);
                 nextEpisode = std::move(reply.nextEpisode);
@@ -1196,6 +1202,7 @@ private:
         dashboardNotice.clear();
         homeFocus.clear();
         selectedHomeTile.clear();
+        lastStoppedVideo.clear();
         featuredMovie.clear();
         itemPage = {};
         selected = {};
@@ -1430,7 +1437,10 @@ private:
             return;
         detailsCancellation = std::make_shared<std::atomic<bool>>(false);
         run(Operation::Details, "app/loading_details"_i18n,
-            [connection = session, item = selected, cancel = detailsCancellation](Reply& reply) {
+            [connection = session, item = selected, cancel = detailsCancellation,
+             stop = selected.id == lastStoppedVideo ? playbackJob : std::shared_future<void>{}](Reply& reply) {
+                if (stop.valid())
+                    stop.wait();
                 reply.details = jellyfin::mediaDetails(connection, item, cancel.get());
                 try { reply.segments = jellyfin::mediaSegments(connection, item, cancel.get()); }
                 catch (const std::exception&) {}
@@ -1481,11 +1491,9 @@ private:
         videoOptions = {};
         videoOptions.clientSubtitlesOnly = true;
         videoOptions.videoBitrate = preferences.videoBitrate;
-        if (selectedHomeTile == "home-resume-" + selected.id) {
-            videoOptions.startSeconds = selected.playbackPositionSeconds;
-            if (const double duration = videoDuration(); duration > 0)
-                videoOptions.startSeconds = std::min(videoOptions.startSeconds, std::max(0.0, duration - 1));
-        }
+        videoOptions.startSeconds = selected.playbackPositionSeconds;
+        if (const double duration = videoDuration(); duration > 0)
+            videoOptions.startSeconds = std::min(videoOptions.startSeconds, std::max(0.0, duration - 1));
         if (remoteOptions) {
             videoOptions.startSeconds = 0;
             const auto request = std::exchange(remoteOptions, {});
@@ -1561,11 +1569,39 @@ private:
         }
     }
 
+    void rememberVideoPosition(double position, bool ended)
+    {
+        lastStoppedVideo = selected.id;
+        selected.playbackPositionSeconds = ended ? 0 : position;
+        if (ended) {
+            selected.played = true;
+            selected.progress = 100;
+        } else if (const double duration = videoDuration(); duration > 0) {
+            selected.progress = static_cast<int>(100 * std::clamp(position / duration, 0.0, 1.0));
+        }
+        const auto update = [this](std::vector<jellyfin::Item>& items) {
+            for (auto& item : items) {
+                if (item.id == selected.id) {
+                    item.playbackPositionSeconds = selected.playbackPositionSeconds;
+                    item.played = selected.played;
+                    item.progress = selected.progress;
+                }
+            }
+        };
+        update(itemPage.items);
+        if (dashboard)
+            for (auto* shelf : {&dashboard->resume, &dashboard->nextUp, &dashboard->movies, &dashboard->favorites})
+                update(shelf->items);
+    }
+
     void finishVideo(std::optional<double> lastPosition = {})
     {
-        if (!videoReported)
+        if (!videoReported || !video)
             return;
-        sendPlayback(jellyfin::PlaybackEvent::Stop, lastPosition);
+        const double position = lastPosition ? *lastPosition : video->position();
+        if (offlineName.empty())
+            rememberVideoPosition(position, video->isEnded());
+        sendPlayback(jellyfin::PlaybackEvent::Stop, position);
         videoReported = false;
         videoFinished = true;
         refreshAfterPlayback = true;
@@ -2573,6 +2609,8 @@ private:
                 jellyfin::setPlayed(connection, item, !item.played);
                 updated.played = !item.played;
                 updated.unwatched = -1;
+                updated.playbackPositionSeconds = 0;
+                updated.progress = 0;
             }
             reply.item = std::move(updated);
         });
@@ -3324,14 +3362,17 @@ private:
             dirty = true;
         });
         auto* preview = new Box(Axis::COLUMN);
-        preview->setPadding(16);
+        preview->setAlignItems(AlignItems::CENTER);
         preview->setBackgroundLinearGradient(nvgRGB(26, 42, 69), nvgRGB(75, 97, 134), ViewBackground::HORIZONTAL_LINEAR);
-        auto* background = new Box(Axis::COLUMN);
-        background->setPadding(8);
-        background->setBackgroundColor(nvgRGBA(0, 0, 0, preferences.subtitleBackground * 255 / 100));
-        preview->addView(background);
-        auto* text = label(background, "app/subtitle_preview"_i18n, preferences.subtitleSize);
-        text->setTextColor(nvgRGB(255, 255, 255));
+        const auto sample = "app/subtitle_preview"_i18n;
+        auto caption = std::make_unique<Image>();
+        if (renderSubtitlePreview(*caption, sample, preferences.subtitleSize, preferences.subtitleBackground)) {
+            caption->setAccessibilityLabel(sample);
+            preview->addView(caption.release());
+        } else {
+            preview->setPadding(16);
+            label(preview, sample, preferences.subtitleSize)->setTextColor(nvgRGB(255, 255, 255));
+        }
         card->addView(preview);
     }
 
@@ -3614,6 +3655,8 @@ private:
             loggedScreen = screen;
         }
         dirty = false;
+        if (screen == Screen::Video && video)
+            return;
         preferred = nullptr;
         music = nullptr;
         if (video)

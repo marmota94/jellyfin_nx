@@ -397,6 +397,9 @@ class Jellyfin(BaseHTTPRequestHandler):
         flags = getattr(self.server, "user_flags", {})
         state = {"Played": flags.get(("PlayedItems", item_id), False),
                  "IsFavorite": flags.get(("FavoriteItems", item_id), False)}
+        positions = getattr(self.server, "playback_positions", {})
+        if item_id in positions:
+            state["PlaybackPositionTicks"] = positions[item_id]
         if pending is not None:
             state["UnplayedItemCount"] = 0 if state["Played"] else pending
         return state
@@ -484,6 +487,8 @@ class Jellyfin(BaseHTTPRequestHandler):
                 "/jellyfin/Sessions/Playing/Stopped": (300000000, False),
             }[self.path]
             assert body["PositionTicks"] == position and body["IsPaused"] == paused
+            if self.path.endswith("/Stopped"):
+                self.server.playback_positions = {body["ItemId"]: position}
             return self.reply(204)
         if self.update_flag(True):
             return
