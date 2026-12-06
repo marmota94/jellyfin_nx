@@ -78,8 +78,15 @@ bundled. CMake's packaged output is also in `build/aurore-switch/`.
    Each track buffers at most 24 MiB of compatible 48 kHz MP3; originals are
    used when suitable, otherwise Jellyfin transcodes the audio.
 7. **Settings → Player** controls bitrate, languages, subtitle style, next-episode
-   autoplay, episode limits, and phone remote control. Once enabled, select
-   Jellyfin NX as a playback device from another Jellyfin client.
+   autoplay, episode limits, and phone remote control. Enabling phone control
+   starts a small web server on the Switch at `http://<Switch-IP>:8080`.
+   Scan the QR code shown in Settings on a phone on the same network, or open
+   that address and enter the displayed pairing code. The phone can browse
+   libraries, seasons and episodes, search, play on the Switch, pause, seek,
+   stop and skip tracks. Keep Jellyfin NX open. The Switch uses its signed-in
+   Jellyfin account; the phone never receives that account's token or password.
+   Disabling phone control or switching accounts closes the remote and invalidates
+   its pairing code. This HTTP remote is intended for your trusted local network.
    **Settings → Account** adds or switches saved servers/accounts.
    Appearance, dashboard, library, and update settings are available separately.
 8. Press **+** to exit.
@@ -144,6 +151,7 @@ python3 tests/test_client_state.py
 python3 tests/test_music_queue.py
 python3 tests/test_autoplay.py
 python3 tests/test_remote_control.py
+python3 tests/test_local_remote.py
 python3 tests/test_playback_lifetimes.py
 python3 tests/test_sdl_audio_lifetime.py
 python3 tests/test_sdl_audio_playback.py

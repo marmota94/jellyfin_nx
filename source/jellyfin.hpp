@@ -187,13 +187,15 @@ Session signIn(const std::string& server, const std::string& deviceId,
 std::optional<SavedLogin> loadLogin();
 void saveLogin(const Session& session, const std::string& username);
 void forgetLogin();
-Page libraries(const Session& session);
+Page libraries(const Session& session, const std::atomic<bool>* cancelled = nullptr);
 HomeFeed homeFeed(const Session& session, int shelfSize = 5);
 Page children(const Session& session, const std::string& parent, int start, int limit,
-              const std::string& search = {}, Sort sort = Sort::Default);
-Page playlistTracks(const Session& session, const std::string& id, int start, int limit);
+              const std::string& search = {}, Sort sort = Sort::Default,
+              const std::atomic<bool>* cancelled = nullptr);
+Page playlistTracks(const Session& session, const std::string& id, int start, int limit,
+                    const std::atomic<bool>* cancelled = nullptr);
 Page searchAll(const Session& session, int start, int limit, const std::string& search,
-               Sort sort = Sort::Default);
+               Sort sort = Sort::Default, const std::atomic<bool>* cancelled = nullptr);
 std::optional<Item> nextEpisode(const Session& session, const Item& current,
                                 const std::atomic<bool>* cancelled = nullptr);
 MediaDetails mediaDetails(const Session& session, const Item& item,

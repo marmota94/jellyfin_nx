@@ -245,5 +245,11 @@
   "watched": "Watched",
   "offline_library": "Offline library",
   "add_account": "Add server or account",
-  "phone_remote": "Allow phone remote control"
+  "phone_remote": "Allow phone remote control",
+  "phone_remote_connect": "Scan to control this Switch",
+  "phone_remote_hint": "Connect your phone to the same network and scan the QR code. Or open the Switch address above and enter the pairing code. Browse your libraries and play episodes, movies or music directly on this Switch. Keep Jellyfin NX open.",
+  "phone_remote_sign_in": "Sign in to Jellyfin on this Switch to enable the browser remote.",
+  "phone_remote_code": "Pairing code: {}",
+  "phone_remote_starting": "Starting the Switch browser remote…",
+  "phone_remote_failed": "Could not start the browser remote on port 8080. Check the network and try again."
 }

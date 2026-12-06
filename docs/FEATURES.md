@@ -13,7 +13,7 @@
 | Intro / credits | The skip button seeks to the end of the segment containing the current position. It uses server media-segment metadata, which requires a provider on the server. |
 | Servers / accounts | **Settings → Account → Add server or account**, then sign in normally. Saved accounts appear on login and in Account settings. Switching keeps the other account's token; Sign out removes the active saved account. Passwords are never saved. |
 | Music queue | Starting a track loads its album/playlist listing, bounded to 512 tracks. Previous/Next, Shuffle, and Repeat Off/All/One are in the music player. |
-| Phone control | Enable **Settings → Player → Allow phone remote control**, then choose Jellyfin NX as the remote player in another Jellyfin client. Supports PlayNow, music PlayNext/PlayLast, pause/resume, seek, stop, next/previous, and audio/subtitle selection. Requires the existing HTTPS connection. |
+| Phone control | Enable **Settings → Player → Allow phone remote control** and scan the QR from a phone on the same network. The Switch hosts a browser remote on port 8080, with library/series/season/episode browsing, search, play, pause/resume, seek, stop and next/previous controls. You can also open the displayed Switch address and enter its pairing code. The Switch keeps the Jellyfin account credentials; disabling the remote or switching accounts invalidates pairing. |
 | HDR to SDR | PQ and HLG video uses static metadata, linear gamut conversion to BT.709, and highlight rolloff for a 203-nit reference white. SDR and subtitle paths bypass this conversion. Dynamic HDR10+ / Dolby Vision metadata is not interpreted. |
 | Docked output | Video follows the physical framebuffer up to 1920×1080. Docking/undocking rebuilds the render targets and redraws paused video. A dock configured for 720p stays at 720p. |
 
@@ -31,12 +31,36 @@ python3 tests/test_client_state.py
 python3 tests/test_music_queue.py
 python3 tests/test_autoplay.py
 python3 tests/test_remote_control.py
+python3 tests/test_local_remote.py
 python3 tests/test_playback_lifetimes.py
 python3 tests/test_sdl_audio_lifetime.py
 python3 tests/test_sdl_audio_playback.py
 ```
 
 The expanded `jellyfin_deko_probe_package` includes independent PQ/HLG GPU color comparisons, tagged Main10 playback fixtures, and production `VideoPlayer` offline playback with seek, pause, subtitle-delay changes, reload, persisted resume, and texture cleanup checks. Its temporary media filename is unique; client-state checks use the separate `feature-probe-state` directory.
+
+### Switch browser remote, 2026-12-06
+
+The direct browser remote was built, uploaded with SHA-256 readback verification,
+and launched on the Switch. The HTTP page matched the final embedded source;
+unpaired API requests returned 401. The live browser paired and loaded all eight
+libraries without console errors. Mobile (390 × 844) and desktop (1280 × 900)
+layout checks used a separate local catalog fixture.
+
+The production HTTP playback test browsed to an Episode, verified playback-clock
+advancement, paused with a stable position, sought to 30 seconds while paused,
+resumed with clock advancement, then stopped successfully. This verifies command
+and player-state behavior; it does not independently assess picture or sound.
+Host HTTP integration, catalog-request cancellation, and the existing Jellyfin
+HTTPS integration tests also passed.
+
+Production NRO SHA-256:
+`6c2e7c1ba0ea41c558f79a415b03bea8d572a37dab5d98ec2a90873e92be22dc`.
+Sanitized HTTP and playback evidence is under
+`build/hardware-tests/2026-12-06-local-remote/` (ignored by Git).
+`tools/local_remote_switch_test.py` reruns the device test with the current
+pairing code supplied in a private file. The previous installed NRO remains on SD
+as `jellyfin_nx-before-direct-remote-20261206-154055.bak`.
 
 ### Switch verification, 2026-12-04
 

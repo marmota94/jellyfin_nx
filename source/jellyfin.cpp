@@ -513,7 +513,7 @@ Page readPage(const Json& document)
 }
 
 Page itemsPage(const Session& session, const std::string& parent, int start, int limit,
-               const std::string& search, Sort sort)
+               const std::string& search, Sort sort, const std::atomic<bool>* cancelled)
 {
     if ((!parent.empty() && !safeItemId(parent)) || !safeItemId(session.userId))
         throw Error("Jellyfin returned an invalid library ID.");
@@ -555,7 +555,7 @@ Page itemsPage(const Session& session, const std::string& parent, int start, int
             target += "&SortBy=CommunityRating&SortOrder=Descending";
             break;
     }
-    return readPage(request(session, target));
+    return readPage(request(session, target, nullptr, false, cancelled));
 }
 
 void setUserFlag(const Session& session, const Item& item, const char* route, bool enabled)
@@ -721,9 +721,9 @@ void forgetLogin()
         throw Error("Could not remove the saved login from the SD card.");
 }
 
-Page libraries(const Session& session)
+Page libraries(const Session& session, const std::atomic<bool>* cancelled)
 {
-    return readPage(request(session, "/UserViews?UserId=" + session.userId));
+    return readPage(request(session, "/UserViews?UserId=" + session.userId, nullptr, false, cancelled));
 }
 
 HomeFeed homeFeed(const Session& session, int shelfSize)
@@ -806,26 +806,28 @@ HomeFeed homeFeed(const Session& session, int shelfSize)
 }
 
 Page children(const Session& session, const std::string& parent, int start, int limit,
-              const std::string& search, Sort sort)
+              const std::string& search, Sort sort, const std::atomic<bool>* cancelled)
 {
     if (parent.empty())
         throw Error("Jellyfin returned an invalid library ID.");
-    return itemsPage(session, parent, start, limit, search, sort);
+    return itemsPage(session, parent, start, limit, search, sort, cancelled);
 }
 
-Page searchAll(const Session& session, int start, int limit, const std::string& search, Sort sort)
+Page searchAll(const Session& session, int start, int limit, const std::string& search, Sort sort,
+               const std::atomic<bool>* cancelled)
 {
-    return search.empty() ? Page{} : itemsPage(session, {}, start, limit, search, sort);
+    return search.empty() ? Page{} : itemsPage(session, {}, start, limit, search, sort, cancelled);
 }
 
-Page playlistTracks(const Session& session, const std::string& id, int start, int limit)
+Page playlistTracks(const Session& session, const std::string& id, int start, int limit,
+                    const std::atomic<bool>* cancelled)
 {
     if (!safeItemId(id) || !safeItemId(session.userId) || start < 0 || start > 1'000'000 ||
         limit < 1 || limit > 100)
         throw Error("Invalid Jellyfin playlist request.");
     auto page = readPage(request(session, "/Playlists/" + id + "/Items?UserId=" + session.userId +
         "&StartIndex=" + std::to_string(start) + "&Limit=" + std::to_string(limit) +
-        "&Fields=Overview&EnableUserData=true"));
+        "&Fields=Overview&EnableUserData=true", nullptr, false, cancelled));
     for (std::size_t i = 0; i < page.items.size(); ++i)
         page.items[i].queuePosition = start + static_cast<int>(i);
     return page;

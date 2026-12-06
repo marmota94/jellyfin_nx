@@ -48,7 +48,7 @@ if(AURORE_PLATFORM STREQUAL "SWITCH" AND AURORE_GRAPHICS STREQUAL "DEKO3D")
     set_source_files_properties("${JF_SDL_AUDIO_OBJECT}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
     add_custom_target(jellyfin_sdl_audio DEPENDS "${JF_SDL_AUDIO_OBJECT}")
 endif()
-add_executable(jellyfin_nx source/main.cpp source/remote_control.cpp source/jellyfin.cpp source/download.cpp source/music_player.cpp source/video_player.cpp source/update.cpp source/diagnostics.cpp
+add_executable(jellyfin_nx source/main.cpp source/local_remote.cpp source/jellyfin.cpp source/download.cpp source/music_player.cpp source/video_player.cpp source/update.cpp source/diagnostics.cpp
     ${JF_DEKO_SOURCE} ${JF_SDL_AUDIO_OBJECT}
     "${AURORE_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
 target_compile_features(jellyfin_nx PRIVATE cxx_std_23)

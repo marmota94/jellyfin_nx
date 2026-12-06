@@ -33,7 +33,7 @@
 #include "preferences.hpp"
 #include "download.hpp"
 #include "client_state.hpp"
-#include "remote_control.hpp"
+#include "local_remote.hpp"
 #include "update.hpp"
 
 namespace {
@@ -425,8 +425,10 @@ private:
     bool continuingEpisodes = false;
     int episodesPlayed = 0;
     std::future<void> offlineSync;
-    std::unique_ptr<jellyfin::RemoteControl> remote;
+    std::unique_ptr<jellyfin::LocalRemote> remote;
     std::string remoteToken;
+    bool remoteFailed = false;
+    std::chrono::steady_clock::time_point remoteRetryAt{};
     std::vector<nlohmann::json> remotePending;
     std::vector<jellyfin::Item> musicQueue;
     std::optional<nlohmann::json> remoteOptions;
@@ -486,14 +488,37 @@ private:
     void tickRemote()
     {
         if (!preferences.remoteControl || session.token.empty() || !networkReady) {
-            remote.reset(); remoteToken.clear(); remotePending.clear(); return;
+            remote.reset(); remoteToken.clear(); remotePending.clear(); remoteFailed = false; return;
         }
-        if (!remote || remoteToken != session.token) {
-            remote.reset(); remoteToken = session.token;
-            try { remote = std::make_unique<jellyfin::RemoteControl>(session); }
-            catch (const std::exception&) { return; }
+        const auto connectionKey = session.server + "\n" + session.userId + "\n" + session.token;
+        if (remoteToken != connectionKey) {
+            remote.reset(); remotePending.clear(); remoteToken = connectionKey;
+            remoteRetryAt = {}; remoteFailed = false;
         }
-        if (job.valid()) return;
+        if (!remote) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now < remoteRetryAt) return;
+            remoteRetryAt = now + std::chrono::seconds(10);
+            try {
+                remote = std::make_unique<jellyfin::LocalRemote>(session, makeDeviceId());
+                remoteFailed = false;
+            } catch (const std::exception&) {
+                remoteFailed = true;
+                diagnostics::log("remote", "local_server_failed");
+            }
+            if (screen == Screen::Settings) { preserveFocus(); dirty = true; }
+            if (!remote) return;
+        }
+        remote->setStatus({{"title", video ? selected.name : music ? music->currentTrack().name : ""},
+            {"active", video != nullptr || music != nullptr},
+            {"paused", video ? video->isPaused() : music ? music->isPaused() : false},
+            {"position", video ? video->position() : music ? music->position() : 0.0},
+            {"duration", video ? (media ? media->runtimeSeconds : selected.runtimeSeconds) :
+                music ? music->currentTrack().runtimeSeconds : 0.0}});
+        // render() replaces the player after a completed Play job. Keep follow-up
+        // pause/seek commands queued until that new player has been created.
+        if (job.valid() || (screen == Screen::Video && (dirty || !video)) ||
+            (screen == Screen::Music && (dirty || !music))) return;
         auto events = std::exchange(remotePending, {});
         for (auto& event : remote->poll()) {
             if (events.size() >= 64) break;
@@ -3103,15 +3128,16 @@ private:
             list->addView(cadran::kit::label(mediaTrackLabel(track), 17, "cadran/text2"));
     }
 
-    void settingsToggle(Box* card, const std::string& id, const std::string& title, bool& setting)
+    void settingsToggle(Box* card, const std::string& id, const std::string& title, bool& setting,
+                        bool rebuild = false)
     {
         auto* view = new BooleanCell();
         view->setId(id);
-        view->init(title, setting, [this, &setting](bool value) {
+        view->init(title, setting, [this, &setting, rebuild](bool value) {
             setting = value;
             const bool hadNotice = !message.empty();
             savePreferences();
-            if (hadNotice || !message.empty()) {
+            if (rebuild || hadNotice || !message.empty()) {
                 preserveFocus();
                 dirty = true;
             }
@@ -3263,7 +3289,21 @@ private:
         choice(card, "episode-limit", "video/episode_limit"_i18n,
             {"app/off"_i18n, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, preferences.episodeLimit,
             [this](int value) { preferences.episodeLimit = value; savePreferences(); });
-        settingsToggle(card, "phone-remote", "app/phone_remote"_i18n, preferences.remoteControl);
+        settingsToggle(card, "phone-remote", "app/phone_remote"_i18n, preferences.remoteControl, true);
+        if (preferences.remoteControl) {
+            if (remote) {
+                card->addView(cadran::kit::qr(remote->pairingUrl(), 210, "app/phone_remote_connect"_i18n,
+                    remote->address(), 600));
+                card->addView(cadran::kit::label(getStr("app/phone_remote_code", remote->pairingKey()),
+                    16, "cadran/text2"));
+                card->addView(cadran::kit::label("app/phone_remote_hint"_i18n, 16, "cadran/text2"));
+            } else if (session.token.empty()) {
+                card->addView(cadran::kit::label("app/phone_remote_sign_in"_i18n, 16, "cadran/text2"));
+            } else {
+                card->addView(cadran::kit::label(remoteFailed ? "app/phone_remote_failed"_i18n :
+                    "app/phone_remote_starting"_i18n, 16, "cadran/text2"));
+            }
+        }
         playerLanguageSetting(card, "player-audio-language", false);
         playerLanguageSetting(card, "player-subtitle-language", true);
         card->addView(cadran::kit::label("app/player_language_hint"_i18n, 16, "cadran/text2"));

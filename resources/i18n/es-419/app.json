@@ -245,5 +245,11 @@
   "watched": "Visto",
   "offline_library": "Biblioteca sin conexion",
   "add_account": "Agregar servidor o cuenta",
-  "phone_remote": "Permitir control desde el telefono"
+  "phone_remote": "Permitir control desde el telefono",
+  "phone_remote_connect": "Escanea para controlar esta Switch",
+  "phone_remote_hint": "Conecta tu teléfono a la misma red y escanea el código QR. O abre la dirección de la Switch de arriba e ingresa el código de conexión. Explora tus bibliotecas y reproduce episodios, películas o música directamente en esta Switch. Mantén Jellyfin NX abierto.",
+  "phone_remote_sign_in": "Inicia sesión en Jellyfin en esta Switch para activar el control desde el navegador.",
+  "phone_remote_code": "Código de conexión: {}",
+  "phone_remote_starting": "Iniciando el control web de la Switch…",
+  "phone_remote_failed": "No se pudo iniciar el control web en el puerto 8080. Revisa la red e inténtalo de nuevo."
 }
