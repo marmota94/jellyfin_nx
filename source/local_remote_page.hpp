@@ -4,94 +4,666 @@
 
 namespace jellyfin {
 inline constexpr std::string_view LocalRemotePage = R"HTML(<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Jellyfin NX Remote</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#11111a">
+<title>Jellyfin NX Remote</title>
 <style>
-:root{color-scheme:dark;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#111019;color:#f5f2fc;--muted:#b2a9c2;--purple:#c7adff;--line:#3a3046;--mint:#91e0d4}
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 80% 0,#36244260,transparent 60%)}button,input{font:inherit;color:inherit}button{cursor:pointer}button:hover:not(:disabled){filter:brightness(1.2)}button:disabled{opacity:.4;cursor:default}button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-offset:4px}button,input{border:1px solid var(--line);border-radius:9px;background:#251c30;padding:12px}button{font-size:12px}input{min-width:0;flex:1;font-size:13px}input::placeholder{color:#a89ab8}[hidden]{display:none!important}.muted{color:var(--muted);font-size:12px}.eyebrow{font-size:10px;font-weight:750;letter-spacing:.18em;text-transform:uppercase;color:var(--purple)}
-.topbar{max-width:1280px;margin:auto;padding:25px 36px;border-bottom:1px solid #ffffff0b;display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;letter-spacing:-.5px}.brand-icon{display:grid;place-items:center;width:29px;height:29px;background:linear-gradient(140deg,#bd96ff,#79d8d0);color:#24182c;border-radius:9px;font-size:15px}.brand em{font-size:10px;font-style:normal;letter-spacing:1px;color:var(--purple);background:#bd96ff16;padding:4px 6px;border-radius:5px}.connection{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:7px}.dot{width:6px;height:6px;background:#867492;border-radius:50%}.online .dot{background:var(--mint);box-shadow:0 0 10px #91e0d440}.offline .dot{background:#ffc29b}
-.layout{max-width:1200px;margin:auto;padding:38px 36px 260px;display:grid;grid-template-columns:170px minmax(0,1fr);gap:48px}.sidebar .eyebrow{font-size:9px;color:#a38daf;margin-bottom:18px}.sidebar button{width:100%;text-align:left;background:#bd96ff12;color:var(--purple);border:0}.sidebar p{font-size:11px;line-height:1.8;color:var(--muted);padding:18px 0;border-bottom:1px solid var(--line)}.sidebar .disconnect{font-size:10px;color:var(--muted);padding:8px 0;background:none}.hero{position:relative;background:linear-gradient(110deg,#30213b,#211e2d 65%,#223a3d);border:1px solid #bd96ff20;border-radius:17px;padding:29px 31px;margin-bottom:25px;overflow:hidden}.hero:after{content:"";position:absolute;width:240px;height:240px;border-radius:50%;border:1px solid #91e0d414;right:-110px;top:-100px;box-shadow:0 0 0 30px #91e0d407,0 0 0 65px #91e0d404}.hero h1{font-size:31px;letter-spacing:-1px;font-weight:650;margin:12px 0 8px}.hero p{font-size:12px;color:#c1b4cd;margin:0;line-height:1.8}.search{display:flex;gap:8px;margin-bottom:24px;background:#21192d;border:1px solid var(--line);border-radius:10px;padding:5px}.search input{background:none;border:0;width:100%;font-size:12px}.search button{border:0;background:#bd96ff18;color:var(--purple);font-size:11px;padding:10px 16px}.nav{display:flex;align-items:center;gap:10px;margin:15px 0}.nav button{padding:10px 12px;font-size:10px;background:#21192b}.nav strong{margin-left:auto;font-size:12px;color:var(--muted);max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.section-head{display:flex;justify-content:space-between;align-items:center;margin:25px 0 18px}.section-head h2{font-size:18px;margin:0 0 5px;font-weight:600;letter-spacing:-.3px}.section-head p{font-size:10px;color:var(--muted);margin:0}.section-head button{padding:9px 12px;font-size:12px}.page-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:25px}.page-nav button{font-size:11px;padding:10px 13px}.page-nav span{font-size:10px;color:var(--muted)}
-#items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 14px}.item{display:flex;flex-direction:column;min-width:0;text-align:left;width:100%;border:0;padding:0;background:none;border-radius:12px}.art{width:100%;height:135px;border-radius:11px;position:relative;overflow:hidden;display:grid;place-items:center;background:linear-gradient(135deg,var(--a),var(--b));border:1px solid #ffffff0c}.art:before{content:"";position:absolute;width:150px;height:150px;border-radius:30px;border:1px solid #ffffff0c;right:-50px;top:-65px;transform:rotate(-20deg)}.art:after{content:"";position:absolute;width:110px;height:110px;border-radius:50%;border:1px solid #ffffff0b;left:-40px;bottom:-70px}.art svg{width:40px;height:40px;stroke:#e4d3f4b0;fill:none;stroke-width:1.2}.art b{position:absolute;left:12px;bottom:11px;font-size:8px;font-weight:650;letter-spacing:.1em;color:#f3ddffbd;text-transform:uppercase}.art i{position:absolute;right:10px;bottom:8px;font-size:15px;font-style:normal;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:#ffffff12}.item-title{display:block;font-size:12px;font-weight:600;line-height:1.5;margin:10px 0 3px;overflow-wrap:anywhere}.item small{display:block;color:var(--muted);font-size:10px;line-height:1.5}.rows{grid-template-columns:1fr!important;gap:8px!important}.rows .item{flex-direction:row;align-items:center;gap:13px;padding:10px;border:1px solid #ffffff09;background:#21192c85;border-radius:11px}.rows .art{width:58px;height:60px;flex:0 0 58px;border-radius:7px}.rows .art svg{width:25px;height:25px}.rows .art b,.rows .art i{display:none}.rows .item-title{margin:0 0 4px}.item-copy{min-width:0}.empty{padding:45px 20px;text-align:center;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.8}.empty strong{display:block;font-size:16px;color:#e7daef;margin-bottom:7px}.skeleton{height:180px;background:linear-gradient(100deg,#20182b 20%,#33233e 40%,#20182b 60%);background-size:300% 100%;border-radius:11px;animation:shimmer 1.5s infinite}@keyframes shimmer{to{background-position:-150% 0}}
-.dock-wrap{position:fixed;bottom:0;left:0;right:0;padding:15px 24px max(18px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#111019 30%);z-index:4;pointer-events:none}.dock{max-width:960px;margin:auto;background:#2a2033f2;border:1px solid #ffffff16;border-radius:14px;box-shadow:0 12px 45px #0009;backdrop-filter:blur(16px);pointer-events:auto}.dock-main{display:flex;align-items:center;gap:24px;padding:18px 22px}.now{display:flex;gap:12px;align-items:center;min-width:0;flex:1}.now-art{display:grid;place-items:center;width:42px;height:48px;flex:0 0 42px;border-radius:7px;background:linear-gradient(145deg,#59416d,#29464a);color:#d8bcff;font-size:20px}.now-copy{min-width:0}.now .eyebrow{font-size:8px;letter-spacing:.13em}.now strong{display:block;font-size:12px;font-weight:600;margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}#position{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}.controls{display:flex;align-items:center;gap:10px}.controls button{width:36px;height:36px;padding:0;background:none;border:0;border-radius:50%;display:grid;place-items:center;font-size:15px;color:#dac8e8}.controls .primary{width:44px;height:44px;background:#decaff;color:#30213d;font-size:20px}.controls .jump{font-size:11px}.timeline{height:3px;margin:0 22px;background:#bda7ff18;border-radius:3px;overflow:hidden}.timeline span{display:block;height:100%;background:linear-gradient(90deg,#bda7ff,#91e0d4);width:0}.dock-meta{display:flex;align-items:center;gap:7px;font-size:9px;color:#b09bbe;padding:10px 22px}.dock-meta .dot{background:var(--mint);width:4px;height:4px}.dock-meta button{margin-left:auto;border:0;background:none;padding:5px 0;font-size:10px;color:var(--muted)}.seek-form{display:flex;align-items:center;gap:9px;border-top:1px solid #ffffff0b;padding:13px 22px}.seek-form label{font-size:11px;color:var(--muted);margin-right:auto}.seek-form input{width:100px;flex:0 1 100px;font-size:12px;padding:9px}.seek-form button{font-size:11px;background:#bd96ff18;color:var(--purple);padding:10px 13px}.notice{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);max-width:min(520px,calc(100% - 32px));background:#3b2a49;border:1px solid #ffffff20;border-radius:9px;padding:12px 17px;box-shadow:0 10px 35px #0007;font-size:12px;text-align:center;z-index:5}.notice:empty{display:none}.notice.error{color:#ffd3ba;background:#462c32}.offline-banner{padding:12px;border:1px solid #ffc29b33;background:#ffc29b0b;border-radius:9px;font-size:12px;line-height:1.7;color:#e6c1b1;margin-bottom:20px}.mobile-disconnect{display:none}
-.pair{max-width:450px;margin:70px auto 30px;text-align:center;padding:0 24px}.pair h1{font-size:31px;font-weight:650;letter-spacing:-1px;line-height:1.25;margin:14px 0}.pair>p{font-size:12px;color:var(--muted);line-height:1.8}.device{width:170px;height:80px;display:flex;justify-content:center;transform:rotate(-7deg);margin:0 auto 35px;filter:drop-shadow(0 12px 30px #bd96ff30)}.joy{width:24px;background:#514064;border:1px solid #ffffff22;border-radius:13px 0 0 13px;position:relative}.joy:after{content:"";width:8px;height:8px;border:1px solid #ffffff50;background:#22172c;position:absolute;border-radius:50%;top:20px;left:7px}.joy.right{border-radius:0 13px 13px 0;background:#345051}.joy.right:after{top:48px}.screen{width:120px;display:grid;place-items:center;background:linear-gradient(145deg,#513465,#254b4e);border:5px solid #28202f;font-size:24px;color:#cfb4fc}.pair-panel{border:1px solid var(--line);border-radius:14px;background:#211829;padding:24px;text-align:left;margin-top:25px}.pair-panel label{font-size:12px;font-weight:600;display:block;margin-bottom:10px}.pair-panel input{width:100%;background:#19101f;margin-bottom:12px;font:12px ui-monospace,monospace;min-height:45px}.pair-panel button{width:100%;background:#cdb5ff;color:#30213d;font-weight:700;font-size:12px;border:0;min-height:45px}.pair-panel p{font-size:10px;color:var(--muted);line-height:1.8;margin:14px 0 0}.pair-error{color:#ffcfb4;font-size:12px;line-height:1.6;margin-top:12px}.privacy{font-size:10px!important;margin-top:20px!important;color:#a08bad!important}
-@media(min-width:1200px){#items{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:850px){.layout{grid-template-columns:1fr;gap:0;padding:28px 24px 250px}.sidebar{display:none}.topbar{padding:23px 24px}.hero{padding:26px}.now strong{max-width:200px}.controls{gap:5px}.dock-main{gap:12px;padding:16px}.mobile-disconnect{display:block;margin:30px auto 0;background:none;border:0;font-size:10px;color:var(--muted);text-decoration:underline}.dock-meta{padding:8px 16px}}
-@media(max-width:520px){.topbar{padding:21px 20px}.brand{font-size:16px}.connection{font-size:10px}.layout{padding:24px 20px 280px}.hero{padding:24px 22px;border-radius:14px;margin-bottom:23px}.hero h1{font-size:26px;margin-top:10px}.hero .eyebrow{font-size:8px}.hero p{font-size:11px}.hero:after{right:-170px}.search input{font-size:11px}.search button{font-size:10px;padding:10px 12px}#items{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}.art{height:120px}.art svg{width:35px;height:35px}.item-title{font-size:11px}.item small{font-size:9px}.rows .art{width:50px;height:54px;flex-basis:50px}.rows .item{gap:11px}.section-head h2{font-size:17px}.dock-wrap{padding:12px 12px max(12px,env(safe-area-inset-bottom))}.dock-main{display:block;padding:13px 16px 10px}.now{gap:10px;margin-bottom:11px}.now-art{width:30px;height:34px;flex-basis:30px;font-size:16px}.now .eyebrow{font-size:7px}.now strong{font-size:11px;max-width:calc(100vw - 115px)}#position{font-size:9px}.controls{justify-content:center;gap:13px}.controls button{width:32px;height:34px}.controls .primary{width:40px;height:40px}.dock-meta{font-size:8px;padding:8px 16px}.seek-form{padding:12px 16px;gap:7px}.seek-form label{font-size:10px}.seek-form input{width:85px;flex-basis:85px}.notice{bottom:220px;font-size:11px}.pair{margin-top:55px}.pair h1{font-size:29px}.pair-panel{padding:21px}.page-nav button{font-size:10px;padding:10px}.page-nav span{font-size:9px}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+:root {
+    color-scheme: dark;
+    font-family: system-ui, sans-serif;
+    background: #11111a;
+    color: #f5f3fa;
+    --surface: #1c1c29;
+    --raised: #242436;
+    --line: #3b3a50;
+    --muted: #b6b4ca;
+    --accent: #d2c3ff;
+    --mint: #9ae4d3;
+    --warn: #ffccab;
+    --gutter: clamp(16px, 4vw, 52px);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; }
+button, input { color: inherit; font: inherit; }
+button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 14px; background: var(--surface); cursor: pointer; font-weight: 650;
+}
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+@media (hover: hover) { button:hover:not(:disabled) { border-color: #8c81ae; background: var(--raised); } }
+button.primary { background: var(--accent); border-color: transparent; color: #201934; }
+@media (hover: hover) { button.primary:hover:not(:disabled) { background: #e2d9ff; } }
+button.ghost { background: transparent; }
+input:not([type=range]) {
+    min-width: 0; min-height: 46px; padding: 10px 13px;
+    background: #151521; border: 1px solid var(--line); border-radius: 10px;
+}
+input::placeholder { color: var(--muted); }
+input[type=range] { accent-color: var(--accent); width: 100%; min-height: 44px; margin: 0; cursor: pointer; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 54px); line-height: 1.07; letter-spacing: -.05em; overflow-wrap: anywhere; }
+small, .muted { color: var(--muted); }
+.icon { min-width: 44px; padding: 0; font-size: 18px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.topbar { border-bottom: 1px solid #2a293a; }
+.topbar-inner {
+    max-width: 1440px; margin: auto; padding: 14px var(--gutter); min-height: 72px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px;
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -.035em; font-size: 18px; }
+.brand-mark {
+    display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px;
+    border-radius: 11px; background: var(--accent); color: #201934; font-size: 14px;
+}
+.connection { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.connection::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #777389; }
+.connection[data-state=online]::before { background: var(--mint); }
+.connection[data-state=offline]::before { background: var(--warn); }
+
+.pair {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .95fr); align-items: center;
+    gap: clamp(26px, 6vw, 64px); max-width: 1050px; margin: clamp(36px, 10vh, 108px) auto;
+    padding: 0 var(--gutter);
+}
+.pair-art {
+    min-height: 340px; display: grid; place-items: center; overflow: hidden;
+    border-radius: 26px; border: 1px solid var(--line);
+    background: repeating-radial-gradient(circle at center, transparent 0 42px, #ffffff12 43px 44px),
+                linear-gradient(144deg, #3b2c64, #232643 58%, #24494c);
+}
+.console {
+    display: grid; grid-template-columns: 24px minmax(0, 150px) 24px; width: min(72%, 198px);
+    height: 96px; border-radius: 20px; background: #11111a; box-shadow: 0 22px 45px #100d2a99;
+    transform: rotate(-9deg);
+}
+.console span { position: relative; background: var(--accent); border-radius: 18px 0 0 18px; }
+.console span:last-child { background: var(--mint); border-radius: 0 18px 18px 0; }
+.console span::after {
+    content: ""; position: absolute; left: 8px; top: 30px; width: 8px; height: 8px;
+    border-radius: 50%; background: #282540;
+}
+.console strong { display: grid; place-items: center; margin: 7px; color: var(--accent); background: #292140; border-radius: 6px; font-size: 24px; }
+.pair p { line-height: 1.55; margin-top: 14px; }
+.pair form { display: grid; gap: 9px; margin-top: 24px; }
+.pair label { font-size: 14px; font-weight: 700; }
+.pair input { font-family: ui-monospace, monospace; width: 100%; }
+.pair .primary { margin-top: 4px; }
+.pair .error { margin-top: 0; color: var(--warn); font-size: 14px; }
+
+.workspace {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 330px);
+    max-width: 1440px; margin: auto; padding: 32px var(--gutter) 56px;
+    align-items: start; gap: clamp(24px, 4vw, 54px);
+}
+.browse { min-width: 0; }
+.library-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.library-nav button { font-size: 14px; }
+.browse-header {
+    padding: clamp(18px, 4vw, 32px); border: 1px solid var(--line); border-radius: 20px;
+    background: radial-gradient(ellipse at 95% 0%, #3b315a, transparent 63%), var(--surface);
+}
+.browse-header form { display: flex; gap: 8px; margin-top: 18px; }
+.browse-header input { flex: 1; }
+.browse-tools {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    margin: 16px 0 12px; color: var(--muted); font-size: 14px;
+}
+.items {
+    display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 195px), 1fr));
+    gap: 10px; list-style: none; padding: 0; margin: 0;
+}
+.items li { min-width: 0; }
+.item {
+    width: 100%; height: 100%; min-height: 76px; text-align: left; justify-content: flex-start;
+    gap: 12px; padding: 11px 13px;
+}
+.item-art {
+    display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 9px;
+    background: #373050; color: var(--accent); font-size: 18px;
+}
+.folder .item-art { background: #263c42; color: var(--mint); }
+.item-copy { flex: 1; min-width: 0; }
+.item-copy > span { display: block; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.item-copy small { display: block; margin-top: 4px; font-size: 12px; font-weight: 500; }
+.item-action { color: var(--muted); font-size: 16px; }
+.items[aria-busy=true] { opacity: .55; }
+.empty, .offline-banner { padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+.empty p { margin-top: 6px; color: var(--muted); }
+.empty button { margin-top: 12px; }
+.offline-banner { color: var(--warn); font-size: 14px; margin-bottom: 20px; }
+.page-nav { margin-top: 18px; display: flex; align-items: center; gap: 8px; justify-content: space-between; font-size: 13px; }
+.page-nav button { padding-inline: 10px; }
+
+.player {
+    position: sticky; top: 16px; min-width: 0; border: 1px solid var(--line);
+    border-radius: 20px; background: var(--surface); overflow: hidden;
+}
+.player-cover {
+    margin: 12px 12px 0; height: 126px; display: grid; place-items: center; border-radius: 12px;
+    background: repeating-radial-gradient(circle, transparent 0 22px, #ffffff12 23px 24px),
+                linear-gradient(130deg, #49356a, #2c2c4a 55%, #285052);
+}
+.player-cover span {
+    display: grid; place-items: center; width: 44px; height: 44px; color: var(--accent);
+    background: #15152680; border: 1px solid #ffffff40; border-radius: 50%;
+}
+.player-main { padding: 17px 14px 12px; }
+.now h2 { font-size: 13px; color: var(--muted); font-weight: 650; }
+.now strong { display: block; margin-top: 4px; font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
+.transport { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 4px; margin-top: 8px; }
+.transport button { padding: 0; font-size: 15px; }
+.transport .primary { font-size: 16px; }
+.timing { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#position { text-align: right; }
+.player-footer {
+    border-top: 1px solid #333246; padding: 0 14px;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 0 8px;
+}
+.player-footer button, .player-footer summary { font-size: 13px; }
+.player-footer > button { border: 0; padding-inline: 0; color: var(--muted); }
+.player-footer details { min-width: 0; flex: 1; }
+summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.seek-form { display: flex; gap: 8px; padding-bottom: 12px; }
+.seek-form input { width: 100%; }
+.notice {
+    background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; margin-top: 12px; font-size: 14px; overflow-wrap: anywhere;
+}
+.notice:empty { display: none; }
+.notice.error { color: var(--warn); }
+
+@media (max-width: 760px) {
+    .workspace { display: block; padding-top: 20px; padding-bottom: calc(24px + var(--dock-space, 150px)); }
+    .player {
+        position: fixed; z-index: 2; left: max(10px,env(safe-area-inset-left)); right: max(10px,env(safe-area-inset-right));
+        top: auto; bottom: max(8px,env(safe-area-inset-bottom)); max-height: 70vh; overflow-y: auto;
+        box-shadow: 0 8px 40px #080810c0;
+    }
+    .player-cover { display: none; }
+    .player-main { padding-top: 12px; }
+    .now strong { font-size: 16px; }
+    .player-footer details[open] { flex-basis: 100%; }
+}
+@media (max-width: 600px) {
+    .pair { grid-template-columns: minmax(0,1fr); margin-top: 24px; }
+    .pair-art { min-height: 136px; }
+}
+@media (max-width: 340px) {
+    .browse-header form { flex-wrap: wrap; }
+    .browse-header input { flex-basis: 100%; }
+    .page-nav { flex-wrap: wrap; }
+    .player-main { padding-inline: 10px; }
+    .transport { gap: 2px; }
+}
+@media (max-width: 310px) {
+    .transport { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
 </style>
-<header class="topbar"><div class="brand"><span class="brand-icon">▶</span>Jellyfin <em>NX</em></div><div id="connection" class="connection"><span class="dot"></span><span id="connectionText">Switch remote</span></div></header>
-<section id="pair" class="pair"><div class="device" aria-hidden="true"><div class="joy"></div><div class="screen">▶</div><div class="joy right"></div></div><div class="eyebrow">Your phone. The big screen.</div><h1>Make yourself comfortable.</h1><p>Pick your next episode from your phone.<br>Jellyfin NX takes care of the Switch.</p>
-<form id="pairForm" class="pair-panel"><label for="pairCode">Connect to your Switch</label><input id="pairCode" placeholder="Enter pairing code" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="pairHint pairError"><button id="connectButton">Connect remote →</button><div id="pairError" class="pair-error" role="alert" hidden></div><p id="pairHint">Find the code in <strong>Settings → Player → Phone remote control</strong>. Scanning the QR code connects you automatically.</p></form><p class="privacy">On your local network. No extra account needed.<br>Keep Jellyfin NX open and both devices on the same network.</p></section>
-<main id="remote" hidden>
-<div class="layout"><aside class="sidebar"><div class="eyebrow">Your collection</div><button id="sideHome">▦ &nbsp; Libraries</button><p><strong>Playing on your Switch</strong><br>Your phone picks the show.<br>Your Switch does the rest.</p><button id="disconnect" class="disconnect">Disconnect remote</button></aside><section>
-<div class="hero"><div class="eyebrow">The next episode starts here</div><h1>What’s on tonight?</h1><p>Explore your collection, find a favorite,<br>and send it straight to your Switch.</p></div><div id="offlineBanner" class="offline-banner" hidden>Can’t reach your Switch. Keep Jellyfin NX open and check its connection. Retrying…</div>
-<form id="searchForm" class="search" role="search"><input id="search" type="search" maxlength="200" placeholder="Search movies, series, episodes…" aria-label="Search library"><button>Search</button></form>
-<nav class="nav" aria-label="Library navigation"><button id="home">Libraries</button><button id="back" disabled>← Back</button><strong id="location">Libraries</strong></nav><div class="section-head"><div><h2 id="heading">Your libraries</h2><p id="itemCount">Choose where to begin</p></div><button id="refresh" aria-label="Refresh library" title="Refresh library">↻</button></div>
-<div id="items" aria-busy="false"></div><div id="empty" class="empty" hidden><strong id="emptyTitle">Nothing here yet</strong><span id="emptyText">Try a different search or choose another library.</span><p><button id="retryBrowse" hidden>Try again</button></p></div><nav id="pagination" class="page-nav" aria-label="Browse pages" hidden><button id="prev" disabled>← Previous</button><span id="pageLabel"></span><button id="next" disabled>Next →</button></nav><button id="mobileDisconnect" class="mobile-disconnect">Disconnect remote</button></section></div>
-<div class="dock-wrap"><section class="dock" aria-label="Switch playback controls"><div class="dock-main"><div class="now"><div class="now-art" aria-hidden="true">▻</div><div class="now-copy"><div class="eyebrow">Now on your Switch</div><strong id="playing">Your next pick is waiting</strong><span id="position">Choose something from your library</span></div></div><div class="controls"><button data-command="PreviousTrack" aria-label="Previous track" title="Previous track">▏◀</button><button data-command="Rewind" class="jump" aria-label="Rewind 10 seconds" title="Rewind 10 seconds">↶10</button><button id="playPause" data-command="PlayPause" class="primary" aria-label="Play or pause" title="Play or pause">▶</button><button data-command="FastForward" class="jump" aria-label="Forward 10 seconds" title="Forward 10 seconds">10↷</button><button data-command="NextTrack" aria-label="Next episode or track" title="Next episode or track">▶▕</button><button data-command="Stop" aria-label="Stop playback" title="Stop playback">■</button></div></div><div id="timeline" class="timeline" hidden><span id="progress"></span></div><form id="seekForm" class="seek-form" hidden><label for="seek">Jump to a position</label><input id="seek" type="number" min="0" max="359999" step="1" placeholder="Seconds" aria-label="Position in seconds" required><button>Go</button></form><div class="dock-meta"><span class="dot"></span><span id="dockConnection">Connected directly to Switch</span><button id="more" aria-expanded="false" aria-controls="seekForm">Seek & more ⌁</button></div></section></div>
-</main><p id="notice" class="notice" role="status" aria-live="polite"></p>
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">▶</span> Jellyfin NX Remote</div>
+    <div class="connection" id="connection" role="status">Not paired</div>
+</div></header>
+
+<main>
+<section id="pair" class="pair" aria-labelledby="pairTitle">
+    <div class="pair-art" aria-hidden="true"><div class="console"><span></span><strong>▶</strong><span></span></div></div>
+    <div>
+        <h1 id="pairTitle">Pair with your Switch</h1>
+        <p class="muted" id="pairHint">Find the pairing code in Jellyfin NX under <strong>Settings → Player → Allow phone remote control</strong>.</p>
+        <form id="pairForm">
+            <label for="pairCode">Pairing code</label>
+            <input id="pairCode" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="pairHint pairError">
+            <button id="connectButton" class="primary" type="submit">Connect to Switch</button>
+            <p id="pairError" class="error" role="alert" hidden></p>
+        </form>
+        <p class="muted"><small>Keep Jellyfin NX open and both devices on the same network. Scanning the Switch’s QR code pairs this browser automatically.</small></p>
+    </div>
+</section>
+
+<div id="remote" class="workspace" hidden>
+    <section class="browse" aria-labelledby="heading">
+        <p id="offlineBanner" class="offline-banner" hidden>Can’t reach your Switch. Keep Jellyfin NX open and check the network. Retrying automatically.</p>
+        <nav id="libraryNav" class="library-nav" aria-label="Library navigation" hidden>
+            <button id="home" class="ghost" type="button">Libraries</button>
+            <button id="back" class="ghost" type="button" hidden>← Back</button>
+        </nav>
+        <div class="browse-header">
+            <h1 id="heading" tabindex="-1">Libraries</h1>
+            <form id="searchForm" role="search">
+                <label for="search" class="sr-only">Search all libraries</label>
+                <input id="search" type="search" maxlength="200" placeholder="Search all libraries" enterkeyhint="search">
+                <button class="primary" type="submit">Search</button>
+            </form>
+        </div>
+        <div class="browse-tools">
+            <p id="itemCount" role="status"></p>
+            <button id="refresh" class="icon ghost" type="button" aria-label="Refresh items" title="Refresh items">↻</button>
+        </div>
+        <ul id="items" class="items" aria-busy="false"></ul>
+        <div id="empty" class="empty" hidden>
+            <strong id="emptyTitle"></strong><p id="emptyText"></p>
+            <button id="retryBrowse" type="button" hidden>Try again</button>
+        </div>
+        <nav id="pagination" class="page-nav" aria-label="Browse pages" hidden>
+            <button id="prev" type="button">← Previous</button>
+            <span id="pageLabel"></span>
+            <button id="next" type="button">Next →</button>
+        </nav>
+    </section>
+
+    <aside id="player" class="player" aria-labelledby="nowLabel">
+        <div class="player-cover" aria-hidden="true"><span>▶</span></div>
+        <div class="player-main">
+            <div class="now"><h2 id="nowLabel">Now on Switch</h2><strong id="playing">Nothing playing</strong></div>
+            <div id="playback" hidden>
+                <div id="timeline" hidden>
+                    <input id="scrubber" type="range" min="0" max="0" step="1" value="0" aria-label="Playback position">
+                </div>
+                <div class="timing"><span id="playState"></span><span id="position"></span></div>
+                <div class="transport">
+                    <button type="button" data-command="PreviousTrack" aria-label="Previous track" title="Previous track">▏◀</button>
+                    <button type="button" data-command="Rewind" aria-label="Rewind 10 seconds" title="Rewind 10 seconds">↶10</button>
+                    <button type="button" id="playPause" class="primary" data-command="PlayPause" aria-label="Play or pause" title="Play or pause">▶</button>
+                    <button type="button" data-command="FastForward" aria-label="Forward 10 seconds" title="Forward 10 seconds">10↷</button>
+                    <button type="button" data-command="NextTrack" aria-label="Next episode or track" title="Next episode or track">▶▕</button>
+                    <button type="button" data-command="Stop" aria-label="Stop playback" title="Stop playback">■</button>
+                </div>
+            </div>
+            <p id="notice" class="notice" role="status"></p>
+        </div>
+        <div class="player-footer">
+            <details id="seekPanel" hidden>
+                <summary>Jump to time</summary>
+                <form id="seekForm" class="seek-form">
+                    <label class="sr-only" for="seek">Position in seconds</label>
+                    <input id="seek" type="number" inputmode="numeric" min="0" max="359999" step="1" placeholder="Seconds" required>
+                    <button type="submit">Go</button>
+                </form>
+            </details>
+            <button type="button" id="disconnect" class="ghost">Disconnect</button>
+        </div>
+    </aside>
+</div>
+</main>
+
+<template id="itemTemplate"><li><button type="button" class="item">
+    <span class="item-art" aria-hidden="true"></span><span class="item-copy"><span></span><small></small></span>
+    <span class="item-action" aria-hidden="true"></span>
+</button></li></template>
+
 <script>
 'use strict';
-const $=id=>document.getElementById(id);
-const fragment=new URLSearchParams(location.hash.slice(1));
-let key=fragment.get('pair')||sessionStorage.getItem('nx-pair')||'';
-history.replaceState(null,'',location.pathname);
-let view={parent:'',search:'',start:0,title:'Libraries'},stack=[],busy=false,timer,toastTimer,generation=0,connected=false,active=false,statusBusy=false,commandBusy=false;
-function notice(text,error=false){clearTimeout(toastTimer);$('notice').textContent=text;$('notice').classList.toggle('error',error);if(text)toastTimer=setTimeout(()=>{$('notice').textContent='';},error?8000:4000);}
-function connection(online){$('connection').className='connection '+(online?'online':'offline');$('connectionText').textContent=online?'Switch connected':'Connection lost';$('offlineBanner').hidden=online;$('dockConnection').textContent=online?'Connected directly to Switch':'Switch offline · reconnecting';}
-function pairedOut(message=''){connected=false;generation++;clearTimeout(timer);sessionStorage.removeItem('nx-pair');$('remote').hidden=true;$('pair').hidden=false;$('pairError').textContent=message;$('pairError').hidden=!message;$('connection').className='connection';$('connectionText').textContent='Switch remote';}
-async function api(path,data){
- const response=await fetch(path,{method:data?'POST':'GET',headers:{'Authorization':'Bearer '+key,...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(15000)});
- if(response.status===401){pairedOut('This pairing code has expired or is incorrect. Scan the QR code in Switch Settings again.');const e=Error('Pairing required');e.pairing=true;throw e;}
- const result=await response.json();if(!response.ok)throw Error(result.error||'Request failed');return result;
+const $ = id => document.getElementById(id);
+const pageSize = 50;
+const rootView = () => ({parent: '', search: '', start: 0, title: 'Libraries'});
+const commandButtons = Array.from(document.querySelectorAll('[data-command]'));
+const scrubber = $('scrubber');
+let session, browseRequest, playback = {}, timer, noticeTimer, scrubbing = false;
+let view = rootView(), stack = [];
+
+function savedKey(value) {
+    try {
+        if (value === undefined) return sessionStorage.getItem('nx-pair') || '';
+        if (value) sessionStorage.setItem('nx-pair', value);
+        else sessionStorage.removeItem('nx-pair');
+    } catch (_) { return ''; }
 }
-function errorText(e){return e instanceof TypeError?'Can’t reach your Switch. Check its connection and try again.':e.name==='TimeoutError'?'The Switch is taking too long to respond. Try again.':e.message;}
-function time(seconds){seconds=Math.max(0,Math.floor(seconds||0));return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');}
-function playback(s){active=!!s.active;$('playing').textContent=active?(s.title||'Playing on Switch'):'Your next pick is waiting';$('position').textContent=active?(s.paused?'Paused · ':'Playing · ')+time(s.position)+(s.duration>0?' / '+time(s.duration):''):'Choose something from your library';$('playPause').textContent=active&&!s.paused?'Ⅱ':'▶';$('playPause').setAttribute('aria-label',active&&!s.paused?'Pause playback':'Resume playback');$('timeline').hidden=!active||!(s.duration>0);$('progress').style.width=Math.max(0,Math.min(100,(s.position||0)/(s.duration||1)*100))+'%';for(const button of document.querySelectorAll('[data-command]'))button.disabled=!active||commandBusy;for(const field of $('seekForm').elements)field.disabled=!active||commandBusy;}
-async function status(){
- clearTimeout(timer);if(!connected||statusBusy)return;statusBusy=true;const stamp=generation;
- try{const s=await api('/api/status');if(stamp!==generation||!connected)return;connection(true);playback(s);}
- catch(e){if(stamp===generation&&connected&&!e.pairing){connection(false);for(const button of document.querySelectorAll('[data-command]'))button.disabled=true;}}finally{statusBusy=false;if(connected&&stamp===generation)timer=setTimeout(status,3000);}
+
+async function api(path, key, signal, data) {
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    if (signal?.aborted) cancel();
+    signal?.addEventListener('abort', cancel, {once: true});
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; cancel(); }, 15000);
+    try {
+        const headers = {Authorization: 'Bearer ' + key};
+        if (data) headers['Content-Type'] = 'application/json';
+        const response = await fetch(path, {
+            method: data ? 'POST' : 'GET', headers, body: data ? JSON.stringify(data) : undefined,
+            signal: request.signal, cache: 'no-store'
+        });
+        if (response.status === 401) {
+            const error = Error('This pairing code is incorrect or expired. Check the code on your Switch.');
+            error.pairing = true;
+            throw error;
+        }
+        if (response.status === 204) return {};
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error || 'The Switch couldn’t complete the request.');
+        return result;
+    } catch (error) {
+        if (timedOut) throw Error('The Switch is taking too long to respond. Try again.');
+        if (error instanceof TypeError) throw Error('Can’t reach your Switch. Check the network and try again.');
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', cancel);
+    }
 }
-const palettes=[['#57375f','#2b233c'],['#2e4a4e','#222c3c'],['#59414e','#302239'],['#484064','#2b263f'],['#3c5147','#232f35'],['#5d463c','#352b38']];
-function typeName(item){return({CollectionFolder:'Library',UserView:'Library',MusicAlbum:'Album',MusicArtist:'Artist',BoxSet:'Collection'})[item.type]||item.type||'Library';}
-function artwork(item,index){const art=document.createElement('span');art.className='art';const palette=palettes[index%palettes.length];art.style.setProperty('--a',palette[0]);art.style.setProperty('--b',palette[1]);const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',/Music|Audio|Playlist/.test(item.type)?'M10 17V5l10-2v12M10 8l10-2M10 17c0 4-7 5-7 1s7-5 7-1ZM20 15c0 4-7 5-7 1s7-5 7-1Z':/Series|Season|Episode/.test(item.type)?'M4 6h16v13H4zM8 2l4 4 4-4M9 22h6':item.folder?'M3 7V4h7l3 4h8v12H3Z':'M4 3h16v18H4ZM8 3v18M16 3v18M4 8h4M16 8h4M4 16h4M16 16h4M8 12h8');svg.append(path);const kind=document.createElement('b');kind.textContent=typeName(item);const action=document.createElement('i');action.textContent=item.folder?'›':'▶';art.append(svg,kind,action);return art;}
-async function command(data,button,message='Command sent to Switch.'){if(commandBusy||!connected)return;commandBusy=true;const stamp=generation;button.disabled=true;for(const control of document.querySelectorAll('[data-command]'))control.disabled=true;try{await api('/api/command',data);if(stamp===generation&&connected){notice(message);clearTimeout(timer);timer=setTimeout(status,500);}}catch(e){if(stamp===generation&&!e.pairing)notice(errorText(e),true);}finally{commandBusy=false;button.disabled=false;if(stamp===generation&&connected)for(const control of document.querySelectorAll('[data-command]'))control.disabled=!active;}}
-async function browse(){
- if(busy||!connected)return;busy=true;const stamp=generation;$('items').setAttribute('aria-busy','true');$('items').classList.remove('rows');$('items').replaceChildren();$('empty').hidden=true;$('pagination').hidden=true;$('heading').textContent=view.search?'Search results':view.parent?view.title:'Your libraries';$('itemCount').textContent='Loading your collection…';$('location').textContent=view.title;$('back').disabled=true;$('refresh').disabled=true;
- for(let i=0;i<4;i++){const skeleton=document.createElement('div');skeleton.className='skeleton';skeleton.setAttribute('aria-hidden','true');$('items').append(skeleton);}
- try{
- const q=new URLSearchParams({parent:view.parent,search:view.search,start:String(view.start)});
- const page=await api('/api/browse?'+q);if(stamp!==generation||!connected)return;$('items').replaceChildren();$('items').classList.toggle('rows',page.items.some(item=>!item.folder));
- for(const [index,item] of page.items.entries()){
-  const button=document.createElement('button');button.className='item';
-  const title=document.createElement('span');title.className='item-title';title.textContent=item.name;const copy=document.createElement('span');copy.className='item-copy';const playable=item.playable!==false;
-  const kind=document.createElement('small');kind.textContent=item.folder?'Browse '+typeName(item).toLowerCase():typeName(item)+(playable?' · Play on Switch':' · Unavailable');copy.append(title,kind);button.disabled=!item.folder&&!playable;button.setAttribute('aria-label',item.folder?'Browse '+item.name:playable?'Play '+item.name+' on Switch':item.name+' unavailable');
-  button.append(artwork(item,index),copy);button.onclick=async()=>{
-   if(item.folder){if(busy)return;stack.push({...view});view={parent:item.id,search:'',start:0,title:item.name};$('search').value='';await browse();}
-   else if(playable){await command({command:'Play',id:item.id},button,'Sent to Switch: '+item.name);}
-  };$('items').append(button);
- }
- $('back').disabled=stack.length===0;$('prev').disabled=view.start===0;$('next').disabled=view.start+page.items.length>=page.total;
- $('itemCount').textContent=page.total+' '+(!view.parent&&!view.search?'libraries':'items')+(view.search?' matching “'+view.search+'”':'');$('pagination').hidden=page.total<=50;$('pageLabel').textContent=(view.start+1)+'–'+(view.start+page.items.length)+' of '+page.total;
- if(!page.items.length){$('empty').hidden=false;$('emptyTitle').textContent=view.search?'No matches this time':'Nothing here yet';$('emptyText').textContent='Try a different search or choose another library.';$('retryBrowse').hidden=true;}
- }catch(e){if(stamp===generation&&connected){$('items').replaceChildren();$('empty').hidden=false;$('emptyTitle').textContent='Couldn’t load your collection';$('emptyText').textContent=errorText(e);$('retryBrowse').hidden=false;$('itemCount').textContent='Collection unavailable';}}finally{busy=false;$('items').setAttribute('aria-busy','false');$('refresh').disabled=false;$('back').disabled=!stack.length;}
+
+function notice(text, error = false) {
+    clearTimeout(noticeTimer);
+    $('notice').textContent = text;
+    $('notice').classList.toggle('error', error);
+    if (text) noticeTimer = setTimeout(() => notice(''), error ? 8000 : 4500);
 }
-async function connect(){
- if($('connectButton').disabled)return;$('connectButton').disabled=true;$('connectButton').textContent='Connecting…';$('pairError').hidden=true;try{const s=await api('/api/status');sessionStorage.setItem('nx-pair',key);connected=true;generation++;$('pair').hidden=true;$('remote').hidden=false;connection(true);playback(s);clearTimeout(timer);timer=setTimeout(status,3000);await browse();}
- catch(e){if(!e.pairing){$('pairError').textContent=errorText(e);$('pairError').hidden=false;}}finally{$('connectButton').disabled=false;$('connectButton').textContent='Connect remote →';}
+
+function setConnection(online) {
+    session.online = online;
+    const state = online ? 'online' : 'offline';
+    if ($('connection').dataset.state !== state) {
+        $('connection').dataset.state = state;
+        $('connection').textContent = online ? 'Switch connected' : 'Switch offline';
+    }
+    $('offlineBanner').hidden = online;
+    updateControls();
 }
-$('pairForm').onsubmit=e=>{e.preventDefault();key=$('pairCode').value.trim();connect();};
-$('searchForm').onsubmit=e=>{e.preventDefault();if(busy)return;stack.push({...view});view={parent:'',search:$('search').value.trim(),start:0,title:'Search'};if(!view.search)view.title='Libraries';browse();};
-$('home').onclick=()=>{if(busy)return;stack=[];view={parent:'',search:'',start:0,title:'Libraries'};$('search').value='';browse();};
-$('sideHome').onclick=$('home').onclick;$('refresh').onclick=()=>browse();$('retryBrowse').onclick=()=>browse();
-$('back').onclick=()=>{if(!busy&&stack.length){view=stack.pop();browse();}};
-$('prev').onclick=()=>{if(!busy){view.start=Math.max(0,view.start-50);browse();}};
-$('next').onclick=()=>{if(!busy){view.start+=50;browse();}};
-for(const button of document.querySelectorAll('[data-command]'))button.onclick=()=>command({command:button.dataset.command},button);
-$('seekForm').onsubmit=e=>{e.preventDefault();command({command:'Seek',seconds:Number($('seek').value)},$('seekForm').querySelector('button'),'Position sent to Switch.');};
-$('more').onclick=()=>{const expanded=$('seekForm').hidden;$('seekForm').hidden=!expanded;$('more').setAttribute('aria-expanded',String(expanded));document.querySelector('.layout').style.paddingBottom=expanded?'370px':'';$('notice').style.bottom=expanded?'300px':'';};
-$('disconnect').onclick=()=>{pairedOut();key='';$('pairCode').value='';notice('');$('pairCode').focus();};$('mobileDisconnect').onclick=$('disconnect').onclick;
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&connected){clearTimeout(timer);status();}});
-if(key)connect();
-</script></html>)HTML";
+
+function pairError(message) {
+    $('pairError').textContent = message;
+    $('pairError').hidden = !message;
+}
+
+function disconnect(message = '') {
+    session?.lifetime.abort();
+    session = undefined;
+    browseRequest?.abort();
+    browseRequest = undefined;
+    clearTimeout(timer);
+    savedKey('');
+    notice('');
+    scrubbing = false;
+    $('seekPanel').open = false;
+    $('seek').value = '';
+    $('pairCode').value = '';
+    $('remote').hidden = true;
+    $('pair').hidden = false;
+    delete $('connection').dataset.state;
+    $('connection').textContent = 'Not paired';
+    pairError(message);
+    $('pairCode').focus();
+}
+
+async function connect(key) {
+    if ($('connectButton').disabled) return;
+    if (!/^[a-f\d]{32}$/i.test(key)) {
+        pairError('Enter the 32-character pairing code shown on your Switch.');
+        $('pairCode').focus();
+        return;
+    }
+    $('connectButton').disabled = true;
+    $('connectButton').textContent = 'Connecting…';
+    pairError('');
+    try {
+        const status = await api('/api/status', key);
+        session = {key, lifetime: new AbortController(), online: true, failures: 0};
+        savedKey(key);
+        stack = [];
+        view = rootView();
+        $('search').value = '';
+        $('pair').hidden = true;
+        $('remote').hidden = false;
+        renderPlayback(status);
+        setConnection(true);
+        browse({focus: true});
+    } catch (error) {
+        if (error.pairing) savedKey('');
+        pairError(error.message);
+        $('pairCode').focus();
+    } finally {
+        $('connectButton').disabled = false;
+        $('connectButton').textContent = 'Connect to Switch';
+    }
+}
+
+function time(value) {
+    const seconds = Math.max(0, Math.floor(value || 0));
+    const minutes = Math.floor(seconds / 60) % 60;
+    const rest = String(seconds % 60).padStart(2, '0');
+    return seconds >= 3600 ? Math.floor(seconds / 3600) + ':' + String(minutes).padStart(2, '0') + ':' + rest
+                           : minutes + ':' + rest;
+}
+
+function displayPosition(position) {
+    const label = time(position) + (playback.duration > 0 ? ' / ' + time(playback.duration) : '');
+    $('position').textContent = label;
+    scrubber.setAttribute('aria-valuetext', label);
+}
+
+function updateControls() {
+    const available = Boolean(session?.online && !session.commandPending);
+    const canControl = available && playback.active;
+    for (const button of commandButtons) button.disabled = !canControl;
+    for (const field of $('seekForm').elements) field.disabled = !canControl;
+    scrubber.disabled = !canControl || !(playback.duration > 0);
+    for (const button of $('items').querySelectorAll('[data-playable]')) button.disabled = !available;
+}
+
+function renderPlayback(status) {
+    if (!status.active || playback.title !== status.title) scrubbing = false;
+    playback = status;
+    $('playing').textContent = status.active ? status.title || 'Playing on Switch' : 'Nothing playing';
+    $('playback').hidden = $('seekPanel').hidden = !status.active;
+    if (!status.active) $('seekPanel').open = false;
+    $('playState').textContent = status.paused ? 'Paused' : 'Playing';
+    const label = status.paused ? 'Resume playback' : 'Pause playback';
+    $('playPause').textContent = status.paused ? '▶' : 'Ⅱ';
+    $('playPause').setAttribute('aria-label', label);
+    $('playPause').title = label;
+    $('timeline').hidden = !(status.duration > 0);
+    if (!scrubbing) {
+        scrubber.max = Math.min(359999, Math.floor(status.duration || 0));
+        scrubber.value = Math.round(status.position || 0);
+        displayPosition(status.position);
+    }
+}
+
+function scheduleStatus(delay) {
+    clearTimeout(timer);
+    if (!session || document.hidden) return;
+    timer = setTimeout(pollStatus, delay ?? (session.failures ? Math.min(15000, session.failures * 5000) : 3000));
+}
+
+async function pollStatus() {
+    const current = session;
+    if (!current || document.hidden || current.polling) return;
+    if (browseRequest || current.commandPending) { scheduleStatus(1000); return; }
+    current.polling = true;
+    try {
+        const status = await api('/api/status', current.key, current.lifetime.signal);
+        if (current !== session) return;
+        current.failures = 0;
+        renderPlayback(status);
+        setConnection(true);
+    } catch (error) {
+        if (current !== session) return;
+        if (error.pairing) disconnect(error.message);
+        else {
+            current.failures++;
+            setConnection(false);
+        }
+    } finally {
+        current.polling = false;
+        if (current === session) scheduleStatus();
+    }
+}
+
+async function command(data, message) {
+    const current = session;
+    if (!current?.online || current.commandPending) return;
+    current.commandPending = true;
+    updateControls();
+    try {
+        await api('/api/command', current.key, current.lifetime.signal, data);
+        if (current === session && message) notice(message);
+    } catch (error) {
+        if (current !== session) return;
+        if (error.pairing) disconnect(error.message);
+        else notice(error.message, true);
+    } finally {
+        current.commandPending = false;
+        if (current === session) {
+            updateControls();
+            scheduleStatus(350);
+        }
+    }
+}
+
+function showEmpty(title, message, retry = false) {
+    $('emptyTitle').textContent = title;
+    $('emptyText').textContent = message;
+    $('retryBrowse').hidden = !retry;
+    $('empty').hidden = false;
+}
+
+function renderItem(item) {
+    const types = {
+        CollectionFolder: 'Library', UserView: 'Library', MusicAlbum: 'Album',
+        MusicArtist: 'Artist', BoxSet: 'Collection', MusicVideo: 'Music video'
+    };
+    const type = types[item.type] || item.type || 'Media';
+    const card = $('itemTemplate').content.cloneNode(true);
+    const button = card.querySelector('button');
+    button.dataset.id = item.id;
+    button.dataset.name = item.name;
+    button.classList.toggle('folder', item.folder);
+    card.querySelector('.item-art').textContent = item.folder ? '▦' : /Audio|Music/.test(item.type) ? '♫' : '▶';
+    card.querySelector('.item-copy > span').textContent = item.name;
+    card.querySelector('small').textContent = item.folder || item.playable ? type : type + ' · Unavailable';
+    card.querySelector('.item-action').textContent = item.folder ? '›' : '';
+    if (item.folder || item.playable)
+        button.setAttribute('aria-label', (item.folder ? 'Browse ' : 'Play ') + item.name + ', ' + type);
+    if (!item.folder && item.playable) button.dataset.playable = '';
+    button.disabled = !item.folder && !item.playable;
+    return card;
+}
+
+async function browse({focus = false, restore = ''} = {}) {
+    const current = session;
+    if (!current) return;
+    browseRequest?.abort();
+    const request = new AbortController();
+    browseRequest = request;
+    const {parent, search, start, title} = view;
+    const items = $('items');
+    $('heading').textContent = title;
+    $('back').hidden = !stack.length;
+    $('libraryNav').hidden = !parent && !search && start === 0;
+    $('refresh').disabled = true;
+    $('empty').hidden = true;
+    $('pagination').hidden = true;
+    $('itemCount').textContent = 'Loading items…';
+    items.setAttribute('aria-busy', 'true');
+    items.replaceChildren();
+    if (focus) $('heading').focus();
+    try {
+        const query = new URLSearchParams({parent, search, start: String(start)});
+        const page = await api('/api/browse?' + query, current.key, request.signal);
+        if (current !== session || request !== browseRequest) return;
+        const cards = document.createDocumentFragment();
+        for (const item of page.items) cards.append(renderItem(item));
+        items.replaceChildren(cards);
+        $('itemCount').textContent = page.total + (page.total === 1 ? ' item' : ' items');
+        $('pagination').hidden = start === 0 && page.total <= pageSize;
+        $('prev').disabled = start === 0;
+        $('next').disabled = !page.items.length || start + page.items.length >= page.total;
+        $('pageLabel').textContent = page.items.length ? (start + 1) + '–' + (start + page.items.length) + ' of ' + page.total : 'No items on this page';
+        if (!page.items.length) showEmpty(search ? 'No matches' : 'No items', search ? 'Try a different search.' : 'Choose another library or go back.');
+        updateControls();
+        if (restore && document.activeElement === $('heading')) {
+            const previous = Array.from(items.querySelectorAll('button')).find(button => button.dataset.id === restore);
+            previous?.focus();
+        }
+    } catch (error) {
+        if (current !== session || request !== browseRequest) return;
+        if (error.pairing) disconnect(error.message);
+        else {
+            $('itemCount').textContent = 'Items unavailable';
+            showEmpty('Couldn’t load items', error.message, true);
+        }
+    } finally {
+        if (request === browseRequest) {
+            browseRequest = undefined;
+            items.setAttribute('aria-busy', 'false');
+            $('refresh').disabled = false;
+            scheduleStatus();
+        }
+    }
+}
+
+function navigate(target) {
+    stack.push(view);
+    view = target;
+    $('search').value = view.search;
+    browse({focus: true});
+}
+
+$('pairForm').addEventListener('submit', event => {
+    event.preventDefault();
+    connect($('pairCode').value.trim());
+});
+$('searchForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const search = $('search').value.trim();
+    if (!search) { $('home').click(); return; }
+    navigate({...rootView(), search, title: 'Search results for “' + search + '”'});
+});
+$('home').onclick = () => {
+    stack = [];
+    view = rootView();
+    $('search').value = '';
+    browse({focus: true});
+};
+$('back').onclick = () => {
+    if (!stack.length) return;
+    const restore = view.parent;
+    view = stack.pop();
+    $('search').value = view.search;
+    browse({focus: true, restore});
+};
+$('refresh').onclick = $('retryBrowse').onclick = () => browse();
+$('prev').onclick = () => { view.start = Math.max(0, view.start - pageSize); browse({focus: true}); };
+$('next').onclick = () => { view.start += pageSize; browse({focus: true}); };
+$('items').addEventListener('click', event => {
+    const button = event.target.closest('button[data-id]');
+    if (!button || button.disabled) return;
+    const {id, name} = button.dataset;
+    if (button.classList.contains('folder')) navigate({...rootView(), parent: id, title: name});
+    else command({command: 'Play', id}, 'Sent to Switch: ' + name);
+});
+for (const button of commandButtons) button.onclick = () => command({command: button.dataset.command});
+scrubber.oninput = () => { scrubbing = true; displayPosition(Number(scrubber.value)); };
+scrubber.onchange = () => { scrubbing = false; command({command: 'Seek', seconds: Number(scrubber.value)}); };
+scrubber.onblur = () => { scrubbing = false; };
+$('seekForm').addEventListener('submit', event => {
+    event.preventDefault();
+    command({command: 'Seek', seconds: Number($('seek').value)}, 'Position sent to Switch.');
+});
+$('disconnect').onclick = () => disconnect();
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearTimeout(timer);
+    else scheduleStatus(0);
+});
+new ResizeObserver(entries => {
+    $('remote').style.setProperty('--dock-space', Math.ceil(entries[0].target.getBoundingClientRect().height) + 'px');
+}).observe($('player'));
+
+const fragmentKey = new URLSearchParams(location.hash.slice(1)).get('pair');
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+const initialKey = fragmentKey || savedKey();
+if (initialKey) connect(initialKey);
+</script>
+</body>
+</html>)HTML";
 } // namespace jellyfin
