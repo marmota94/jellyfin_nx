@@ -412,5 +412,6 @@ int main(int argc, char** argv)
     jellyfin::saveLogin(session, "viewer");
     assert(jellyfin::loadLogin()->session.token == session.token);
     jellyfin::forgetLogin();
+    jellyfin::releaseConnections();
     curl_global_cleanup();
 }

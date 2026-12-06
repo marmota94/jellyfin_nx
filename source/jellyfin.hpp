@@ -178,6 +178,8 @@ struct HomeFeed {
 
 enum class Sort { Default, Name, Newest, Year, Rating };
 
+// Closes pooled API connections. Call after all requests finish, before curl_global_cleanup.
+void releaseConnections();
 std::string serverUrl(std::string address);
 void checkServer(const std::string& server);
 Session signIn(const std::string& server, const std::string& deviceId,

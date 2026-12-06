@@ -348,6 +348,10 @@ public:
             homeJob.wait();
         if (autoUpdateJob.valid())
             autoUpdateJob.wait();
+        if (offlineSync.valid())
+            offlineSync.wait();
+        if (previewJob.valid())
+            previewJob.wait();
         posters.wait();
     }
 
@@ -3718,6 +3722,7 @@ int main()
     Application::getExitEvent()->unsubscribe(beforeUiDestruction);
 
     app.wait();
+    jellyfin::releaseConnections();
     diagnostics::log("app", "shutdown");
 #ifdef __SWITCH__
     if (const auto& staged = app.stagedUpdate(); staged && argc > 0) {

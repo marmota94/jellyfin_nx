@@ -10,10 +10,12 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string_view>
 #include <system_error>
+#include <vector>
 #include <unistd.h>
 
 namespace jellyfin {
@@ -25,6 +27,7 @@ constexpr std::string_view MediaExtensions =
     "mka|mkv|mov|mp2|mp3|mp4|mpeg|mpg|mts|oga|ogg|ogv|opus|rm|rmvb|ts|"
     "vob|wav|webm|wma|wmv|wv|";
 namespace fs = std::filesystem;
+constexpr size_t WriteBatch = 2 * 1024 * 1024;
 
 bool asciiLetterOrDigit(unsigned char c)
 {
@@ -174,6 +177,26 @@ struct Transfer {
     std::string disposition;
     std::string mime;
     bool expectMp4 = false;
+    // Horizon's SD driver is slow with curl-sized writes; batch them.
+    std::vector<char> pending = std::vector<char>(WriteBatch);
+    size_t pendingSize = 0;
+
+    bool flush() noexcept
+    {
+        size_t written = 0;
+        while (written < pendingSize) {
+            const auto result = ::write(fd, pending.data() + written, pendingSize - written);
+            if (result < 0 && errno == EINTR)
+                continue;
+            if (result <= 0) {
+                diskFailure = result < 0 ? errno : EIO;
+                return false;
+            }
+            written += static_cast<size_t>(result);
+        }
+        pendingSize = 0;
+        return true;
+    }
 
     bool isMedia() const
     {
@@ -219,21 +242,19 @@ size_t writeMedia(char* buffer, size_t size, size_t count, void* context) noexce
     if (transfer.status != 200 || !transfer.isMedia())
         return 0;
 
-    size_t written = 0;
-    while (written < length) {
-        if (transfer.progress.cancelled.load())
+    if (transfer.progress.cancelled.load())
+        return 0;
+    size_t copied = 0;
+    while (copied < length) {
+        const auto bytes = std::min(length - copied, transfer.pending.size() - transfer.pendingSize);
+        std::memcpy(transfer.pending.data() + transfer.pendingSize, buffer + copied, bytes);
+        transfer.pendingSize += bytes;
+        copied += bytes;
+        if (transfer.pendingSize == transfer.pending.size() && !transfer.flush())
             return 0;
-        const auto result = ::write(transfer.fd, buffer + written, length - written);
-        if (result < 0 && errno == EINTR)
-            continue;
-        if (result <= 0) {
-            transfer.diskFailure = result < 0 ? errno : EIO;
-            return 0;
-        }
-        written += static_cast<size_t>(result);
-        transfer.progress.received.fetch_add(static_cast<std::uint64_t>(result));
     }
-    return written;
+    transfer.progress.received.fetch_add(static_cast<std::uint64_t>(length));
+    return length;
 }
 
 int updateProgress(void* context, curl_off_t total, curl_off_t, curl_off_t, curl_off_t) noexcept
@@ -396,6 +417,7 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
     curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl.get(), CURLOPT_BUFFERSIZE, 512L * 1024);
     curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, readHeader);
     curl_easy_setopt(curl.get(), CURLOPT_HEADERDATA, &transfer);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &transfer);
@@ -449,6 +471,8 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
         throw Error("Download cancelled.");
     }
     checkStatus(transfer.status);
+    if (result == CURLE_OK && !transfer.diskFailure)
+        transfer.flush();
     if (transfer.diskFailure)
         throw Error(diskError(transfer.diskFailure));
     if (transfer.status == 200 && !transfer.isMedia()) {
