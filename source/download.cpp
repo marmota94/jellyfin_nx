@@ -22,6 +22,8 @@ namespace jellyfin {
 namespace {
 
 constexpr char DownloadDirectory[] = "sdmc:/switch/jellyfin_nx/downloads";
+constexpr char PartialPrefix[] = ".download-";
+constexpr char PartialSuffix[] = ".part";
 constexpr std::string_view MediaExtensions =
     "|3gp|aac|ac3|aif|aiff|alac|ape|asf|avi|eac3|flac|flv|m2ts|m4a|m4b|m4v|"
     "mka|mkv|mov|mp2|mp3|mp4|mpeg|mpg|mts|oga|ogg|ogv|opus|rm|rmvb|ts|"
@@ -32,6 +34,23 @@ constexpr size_t WriteBatch = 2 * 1024 * 1024;
 bool asciiLetterOrDigit(unsigned char c)
 {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+bool partialDownload(std::string_view name)
+{
+    if (!name.starts_with(PartialPrefix) || !name.ends_with(PartialSuffix))
+        return false;
+    name.remove_prefix(sizeof(PartialPrefix) - 1);
+    name.remove_suffix(sizeof(PartialSuffix) - 1);
+    if (name.size() == 6 && std::ranges::all_of(name, asciiLetterOrDigit))
+        return true;
+    // Before mkstemps, temporary names used a decimal counter.
+    unsigned counter;
+    if (name.empty() || (name.size() > 1 && name.front() == '0'))
+        return false;
+    const auto end = name.data() + name.size();
+    const auto parsed = std::from_chars(name.data(), end, counter);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
 }
 
 bool safeId(std::string_view value)
@@ -282,6 +301,22 @@ void checkStatus(long status, bool allowRange = false)
 
 } // namespace
 
+void cleanPartialDownloads()
+{
+    std::error_code error;
+    if (!fs::is_directory(fs::symlink_status(DownloadDirectory, error)))
+        return;
+    for (fs::directory_iterator entry(DownloadDirectory, error), end; !error && entry != end; entry.increment(error)) {
+        if (!partialDownload(entry->path().filename().string()))
+            continue;
+        std::error_code fileError;
+        if (fs::is_regular_file(entry->symlink_status(fileError)) && ::unlink(entry->path().c_str()) != 0 && errno != ENOENT)
+            diagnostics::log("download", "partial_cleanup_failed", errno);
+    }
+    if (error)
+        diagnostics::log("download", "partial_scan_failed", error.value());
+}
+
 std::vector<DownloadFile> downloadedFiles()
 {
     std::vector<DownloadFile> files;
@@ -376,9 +411,8 @@ std::string download(const Session& session, const Item& item, DownloadProgress&
         throw Error("Could not create the downloads folder on the SD card.");
     }
 
-    constexpr char partialSuffix[] = ".part";
-    TemporaryFile temporary{std::string(DownloadDirectory) + "/.download-XXXXXX" + partialSuffix};
-    temporary.fd = ::mkstemps(temporary.path.data(), sizeof(partialSuffix) - 1);
+    TemporaryFile temporary{std::string(DownloadDirectory) + "/" + PartialPrefix + "XXXXXX" + PartialSuffix};
+    temporary.fd = ::mkstemps(temporary.path.data(), sizeof(PartialSuffix) - 1);
     const int fd = temporary.fd;
     if (fd < 0)
         throw Error(diskError(errno));

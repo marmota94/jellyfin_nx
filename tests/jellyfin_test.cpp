@@ -388,13 +388,26 @@ int main(int argc, char** argv)
     expectError(403, [&] { jellyfin::download(session, blocked, blockedProgress, jellyfin::DownloadQuality::HD720); });
 
     const auto partial = downloadDirectory / ".download-123.part";
+    const auto currentPartial = downloadDirectory / ".download-aB3dE0.part";
+    const auto partialDirectory = downloadDirectory / ".download-aB3dE1.part";
+    const auto partialSymlink = downloadDirectory / ".download-aB3dE2.part";
+    const auto foreignPartial = downloadDirectory / "notes.part";
     const auto foreign = downloadDirectory / "notes.mp4";
     std::ofstream(partial) << "incomplete";
+    std::ofstream(currentPartial) << "incomplete";
+    std::filesystem::create_directory(partialDirectory);
+    std::filesystem::create_symlink(foreign.filename(), partialSymlink);
+    std::ofstream(foreignPartial) << "unrelated partial";
     std::ofstream(foreign) << "not a Jellyfin download";
     const auto files = jellyfin::downloadedFiles();
     const auto storage = jellyfin::downloadStorage();
     assert(files.size() == 3 && storage.downloaded == expectedMedia.size() + lowerProgress.received + fullProgress.received);
     assert(storage.capacity > 0 && storage.available <= storage.capacity);
+    jellyfin::cleanPartialDownloads();
+    assert(!std::filesystem::exists(partial) && !std::filesystem::exists(currentPartial));
+    assert(std::filesystem::is_directory(partialDirectory) && std::filesystem::is_symlink(partialSymlink));
+    assert(std::filesystem::exists(foreignPartial) && std::filesystem::exists(foreign));
+    assert(jellyfin::downloadStorage().downloaded == storage.downloaded);
     expectError(0, [&] { jellyfin::deleteDownload("../session.json"); });
     expectError(0, [&] { jellyfin::deleteDownload(foreign.filename().string()); });
     for (const auto& file : files) {
@@ -402,7 +415,9 @@ int main(int argc, char** argv)
         jellyfin::deleteDownload(file.name);
     }
     assert(jellyfin::downloadedFiles().empty() && jellyfin::downloadStorage().downloaded == 0);
-    assert(std::filesystem::remove(partial) && std::filesystem::remove(foreign) && std::filesystem::is_empty(downloadDirectory));
+    for (const auto& path : {partialDirectory, partialSymlink, foreignPartial, foreign})
+        assert(std::filesystem::remove(path));
+    assert(std::filesystem::is_empty(downloadDirectory));
 
     std::filesystem::rename(loginFile, loginBackup);
     jellyfin::forgetLogin();

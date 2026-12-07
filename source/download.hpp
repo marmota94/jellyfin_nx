@@ -36,5 +36,6 @@ DownloadStorage downloadStorage();
 std::vector<DownloadFile> downloadedFiles();
 std::string downloadedPath(const std::string& name);
 void deleteDownload(const std::string& name);
+void cleanPartialDownloads();
 
 } // namespace jellyfin

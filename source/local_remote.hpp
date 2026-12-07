@@ -2,6 +2,7 @@
 #pragma once
 
 #include "jellyfin.hpp"
+#include <cstddef>
 #include <memory>
 #include <nlohmann/json.hpp>
 
@@ -17,7 +18,7 @@ public:
     std::string address() const;
     std::string pairingUrl() const;
     const std::string& pairingKey() const;
-    std::vector<nlohmann::json> poll();
+    std::vector<nlohmann::json> poll(std::size_t limit);
     void setStatus(nlohmann::json status);
 
 private:

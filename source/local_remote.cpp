@@ -433,12 +433,13 @@ std::string LocalRemote::address() const
 std::string LocalRemote::pairingUrl() const { return address() + "/#pair=" + impl->key; }
 const std::string& LocalRemote::pairingKey() const { return impl->key; }
 
-std::vector<nlohmann::json> LocalRemote::poll()
+std::vector<nlohmann::json> LocalRemote::poll(std::size_t limit)
 {
     std::lock_guard lock(impl->mutex);
+    const auto count = std::min(limit, impl->pending.size());
     std::vector<Json> result;
-    result.reserve(impl->pending.size());
-    while (!impl->pending.empty()) {
+    result.reserve(count);
+    while (result.size() < count) {
         result.push_back(std::move(impl->pending.front()));
         impl->pending.pop_front();
     }

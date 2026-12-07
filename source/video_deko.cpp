@@ -198,13 +198,19 @@ struct VideoDeko::Impl {
         const unsigned index = used++;
         while (textures.size() <= index) textures.push_back(std::make_unique<Texture>());
         auto& texture = *textures[index];
-        if (texture.width != w || texture.height != h || texture.format != format) {
+        if (!texture.memory || !texture.upload || texture.width != w || texture.height != h || texture.format != format) {
             texture.memory.destroy(); texture.upload.destroy();
+            texture.width = texture.height = texture.bytes = 0;
+            texture.format = DkImageFormat_None;
             dk::ImageLayout layout;
             dk::ImageLayoutMaker{device}.setDimensions(w,h).setFormat(format).initialize(layout);
             texture.memory = images.allocate(layout.getSize(), layout.getAlignment());
-            texture.upload = data.allocate(static_cast<unsigned>(w*h*bytes), DK_IMAGE_LINEAR_STRIDE_ALIGNMENT);
-            if (!texture.memory || !texture.upload) throw std::runtime_error("video plane allocation failed");
+            if (texture.memory)
+                texture.upload = data.allocate(static_cast<unsigned>(w*h*bytes), DK_IMAGE_LINEAR_STRIDE_ALIGNMENT);
+            if (!texture.upload) {
+                texture.memory.destroy();
+                throw std::runtime_error("video plane allocation failed");
+            }
             texture.image.initialize(layout, texture.memory.getMemBlock(), texture.memory.getOffset());
             texture.width = w; texture.height = h; texture.format = format; texture.bytes = bytes;
         }
@@ -421,6 +427,7 @@ std::vector<unsigned char> VideoDeko::readUploadedPlane(unsigned index) {
     p.retire(p.active()); auto& f=p.active();
     if(index>=f.textures.size()) throw std::runtime_error("invalid video plane readback");
     auto& texture=*f.textures[index];
+    if (!texture.memory || !texture.upload) throw std::runtime_error("invalid video plane readback");
     auto memory=p.data.allocate(texture.width*texture.height*texture.bytes,DK_IMAGE_LINEAR_STRIDE_ALIGNMENT);
     if(!memory) throw std::runtime_error("plane readback allocation failed");
     f.commands.clear();

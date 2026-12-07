@@ -520,9 +520,9 @@ private:
         // pause/seek commands queued until that new player has been created.
         if (job.valid() || (screen == Screen::Video && (dirty || !video)) ||
             (screen == Screen::Music && (dirty || !music))) return;
+        constexpr std::size_t maxEvents = 64;
         auto events = std::exchange(remotePending, {});
-        for (auto& event : remote->poll()) {
-            if (events.size() >= 64) break;
+        for (auto& event : remote->poll(maxEvents - events.size())) {
             events.push_back(std::move(event));
         }
         for (const auto& event : events) {
@@ -707,7 +707,7 @@ private:
             state = ClientState::offline(name);
             if (state.empty()) {
                 jellyfin::Item item; item.id = name; item.name = name;
-                ClientState::registerDownload({"https://offline.invalid", "offline", "local", ""}, item, name);
+                ClientState::registerDownload({ClientState::OfflineServer, "offline", "local", ""}, item, name);
                 state = ClientState::offline(name);
             }
             } catch (const std::exception&) { diagnostics::log("offline", "metadata_unavailable"); }
@@ -744,7 +744,7 @@ private:
                     jellyfin::Item item; item.id = entry.value("itemId", "");
                     const double position = entry.value("position", 0.0);
                     jellyfin::syncOfflineProgress(connection, item, position, entry.value("played", false));
-                    ClientState::markSynced(entry.at("name").get<std::string>(), position, entry.value("revision", 0ULL));
+                    ClientState::markSynced(entry);
                 } catch (const std::exception&) {}
             }
         });
@@ -3796,6 +3796,9 @@ int main()
         diagnostics::log("app", "ui_init_failed");
         return EXIT_FAILURE;
     }
+
+    try { jellyfin::cleanPartialDownloads(); }
+    catch (const std::exception&) { diagnostics::log("download", "partial_cleanup_failed"); }
 
     const auto curlStatus = curl_global_init(CURL_GLOBAL_DEFAULT);
     const bool networkReady = curlStatus == CURLE_OK;

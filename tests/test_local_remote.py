@@ -92,7 +92,8 @@ int main() {
     std::cout << Json{{"address", remote->address()}}.dump() << std::endl;
     std::string line;
     while (std::getline(std::cin, line)) {
-        if (line == "poll") std::cout << Json(remote->poll()).dump() << std::endl;
+        if (line == "poll") std::cout << Json(remote->poll(64)).dump() << std::endl;
+        else if (line.starts_with("poll ")) std::cout << Json(remote->poll(std::stoul(line.substr(5)))).dump() << std::endl;
         else if (line == "blocked") std::cout << Json{{"blocked", jellyfin::blockedCatalog.load()}}.dump() << std::endl;
         else if (line == "start") {
             assert(!remote); remote = start();
@@ -233,10 +234,16 @@ def main():
             assert b" 400 " in raw(transfer)
             assert control("poll") == [], "Rejected requests must not become playback commands"
 
-            for _ in range(64):
-                assert request("/api/command", {"command": "PlayPause"})[0] in (200, 202, 204)
+            for seconds in range(64):
+                assert request("/api/command", {"command": "Seek", "seconds": seconds})[0] == 202
+            assert control("poll 0") == []
             assert request("/api/command", {"command": "Stop"})[0] in (429, 503)
-            assert len(control("poll")) == 64
+            assert [message["Data"]["SeekPositionTicks"] for message in control("poll 1")] == [0]
+            assert request("/api/command", {"command": "Seek", "seconds": 64})[0] == 202
+            assert [message["Data"]["SeekPositionTicks"] for message in control("poll")] == [
+                seconds * 10_000_000 for seconds in range(1, 65)
+            ]
+            assert control("poll") == []
 
             idle = socket.create_connection(("127.0.0.1", parts.port), timeout=5)
             try:

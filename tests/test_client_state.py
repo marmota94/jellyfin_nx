@@ -41,11 +41,11 @@ int main(int argc, char** argv) {
         S::setPosition("test.mp4", 30, false);
         auto update = S::pending(a).at(0);
         assert(S::pending(b).empty());
-        S::setPosition("test.mp4", 50, false); S::markSynced("test.mp4", 30, update["revision"].get<std::uint64_t>());
+        S::setPosition("test.mp4", 50, false); S::markSynced(update);
         assert(!S::pending(a).empty());
-        S::setPosition("test.mp4", 30, true); S::markSynced("test.mp4", 30, update["revision"].get<std::uint64_t>());
+        S::setPosition("test.mp4", 30, true); S::markSynced(update);
         assert(!S::pending(a).empty()); // same position, newer played/revision
-        update = S::pending(a).at(0); S::markSynced("test.mp4", 30, update["revision"].get<std::uint64_t>());
+        S::markSynced(S::pending(a).at(0));
         assert(S::pending(a).empty()); S::setPosition("test.mp4", 200, true);
         assert(S::offline("test.mp4")["position"] == 120);
     } else if (mode == "verify") {
@@ -61,9 +61,30 @@ int main(int argc, char** argv) {
         for (auto& thread : threads) thread.join();
         for (int worker = 0; worker < 4; ++worker)
             for (int n = 0; n < 8; ++n) assert(S::delay(a, "worker-" + std::to_string(worker) + "-" + std::to_string(n)) == n);
+    } else if (mode == "delete") {
+        const auto old = S::pending(a).at(0);
+        S::eraseDownload("test.mp4");
+        assert(S::offline("test.mp4").empty() && S::pending(a).at(0) == old);
+        S::registerDownload(a, item, "test.mp4");
+        assert(S::offline("test.mp4") == old);
+        S::setPosition("test.mp4", 120, false);
+        S::eraseDownload("test.mp4"); assert(S::offline("test.mp4").empty());
+        S::markSynced(old);
+        assert(S::pending(a).size() == 1 && S::pending(a).at(0)["played"] == false);
+        S::registerDownload(b, item, "test.mp4");
+        const auto pendingRevision = S::pending(a).at(0)["revision"].get<std::uint64_t>();
+        for (std::uint64_t revision = 0; revision < pendingRevision; ++revision)
+            S::setPosition("test.mp4", 120, false);
+    } else if (mode == "acknowledge") {
+        const auto queued = S::pending(a);
+        assert(queued.size() == 1 && queued.at(0)["position"] == 120 && queued.at(0)["played"] == false);
+        S::markSynced(queued.at(0));
+        assert(S::pending(a).empty() && S::pending(b).at(0)["revision"] == queued.at(0)["revision"]);
+        S::markSynced(S::pending(b).at(0));
+        S::eraseDownload("test.mp4");
+        assert(S::offline("test.mp4").empty() && S::pending(b).empty());
     } else if (mode == "forget") {
         S::forgetAccount(a); assert(S::accounts().size() == 1);
-        S::eraseDownload("test.mp4"); assert(S::offline("test.mp4").empty());
         for (int n = 0; n < 12; ++n) { auto account = a; account.userId = "u" + std::to_string(n); S::remember({account, "User"}); }
         assert(S::accounts().size() == 8 && S::accounts().front().session.userId == "u4");
     } else if (mode == "limit") {
@@ -83,6 +104,7 @@ def main():
         source.write_text(PROGRAM, encoding="utf-8")
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23", "-Wall", "-Wextra", "-Werror", "-pthread",
                         f'-DCLIENT_STATE_ROOT="{state_root.as_posix()}"', "-I", str(ROOT / "source"),
+                        "-I", str(ROOT / "vendor/aurore/library/include/aurore/extern"),
                         str(source), "-o", str(binary)], check=True)
         def run(mode):
             subprocess.run([str(binary), mode], check=True)
@@ -93,6 +115,10 @@ def main():
         if os.name != "nt":
             assert stat.S_IMODE(path.stat().st_mode) == 0o600
         run("verify")  # a fresh process reads the saved state
+        legacy = json.loads(pristine)
+        del legacy["deletedDownloads"]
+        path.write_text(json.dumps(legacy))
+        run("verify")
         backup = state_root / "client-state.json.bak"
         temporary = state_root / "client-state.json.tmp"
         backup.write_bytes(pristine)
@@ -106,6 +132,8 @@ def main():
         path.write_bytes(pristine)
         temporary.unlink()
         run("concurrent")
+        run("delete")
+        run("acknowledge")
         run("forget")
         assert not backup.exists() and not temporary.exists()
         before = json.loads(pristine)

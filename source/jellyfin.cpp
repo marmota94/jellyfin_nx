@@ -115,11 +115,10 @@ size_t receive(char* data, size_t size, size_t count, void* context) noexcept
     return bytes;
 }
 
-// Requests run on short-lived worker threads. Sharing connections, TLS sessions
-// and DNS lets each one reuse the previous handshake instead of starting over.
-class SharedConnections {
+// DNS and TLS session caches can be shared across request threads with locking.
+class SharedCaches {
 public:
-    SharedConnections()
+    SharedCaches()
     {
         share = curl_share_init();
         if (!share)
@@ -129,31 +128,28 @@ public:
         curl_share_setopt(share, CURLSHOPT_USERDATA, this);
         curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
         curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-#if LIBCURL_VERSION_NUM >= 0x073900
-        curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
-#endif
     }
 
-    ~SharedConnections()
+    ~SharedCaches()
     {
         if (share)
             curl_share_cleanup(share);
     }
 
-    SharedConnections(const SharedConnections&) = delete;
-    SharedConnections& operator=(const SharedConnections&) = delete;
+    SharedCaches(const SharedCaches&) = delete;
+    SharedCaches& operator=(const SharedCaches&) = delete;
 
     CURLSH* get() const { return share; }
 
 private:
     static void lock(CURL*, curl_lock_data data, curl_lock_access, void* context) noexcept
     {
-        static_cast<SharedConnections*>(context)->mutexes[index(data)].lock();
+        static_cast<SharedCaches*>(context)->mutexes[index(data)].lock();
     }
 
     static void unlock(CURL*, curl_lock_data data, void* context) noexcept
     {
-        static_cast<SharedConnections*>(context)->mutexes[index(data)].unlock();
+        static_cast<SharedCaches*>(context)->mutexes[index(data)].unlock();
     }
 
     static size_t index(curl_lock_data data)
@@ -166,17 +162,17 @@ private:
     std::array<std::mutex, LockCount> mutexes;
 };
 
-SharedConnections*& connectionSlot()
+SharedCaches*& cacheSlot()
 {
     // Released explicitly before curl_global_cleanup, not by a static destructor.
-    static auto* connections = new SharedConnections();
-    return connections;
+    static auto* caches = new SharedCaches();
+    return caches;
 }
 
-CURLSH* sharedConnections()
+CURLSH* sharedCaches()
 {
-    auto* connections = connectionSlot();
-    return connections ? connections->get() : nullptr;
+    auto* caches = cacheSlot();
+    return caches ? caches->get() : nullptr;
 }
 
 std::string transfer(const Session& session, const std::string& target, const std::string* post,
@@ -227,7 +223,7 @@ std::string transfer(const Session& session, const std::string& target, const st
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, receive);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
     curl_easy_setopt(curl.get(), CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
-    if (auto* share = sharedConnections())
+    if (auto* share = sharedCaches())
         curl_easy_setopt(curl.get(), CURLOPT_SHARE, share);
     if (cancelled) {
         curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
@@ -572,7 +568,7 @@ void setUserFlag(const Session& session, const Item& item, const char* route, bo
 
 void releaseConnections()
 {
-    delete std::exchange(connectionSlot(), nullptr);
+    delete std::exchange(cacheSlot(), nullptr);
 }
 
 std::string serverUrl(std::string address)

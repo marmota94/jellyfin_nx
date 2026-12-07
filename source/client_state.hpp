@@ -9,8 +9,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fcntl.h>
+#include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -24,6 +24,7 @@
 class ClientState {
 public:
     using Json = nlohmann::json;
+    static constexpr char OfflineServer[] = "https://offline.invalid";
 
     static void remember(const jellyfin::SavedLogin& login)
     {
@@ -91,6 +92,15 @@ public:
             if (entries.contains(name) && (!matches(entries[name], session) || entries[name]["itemId"] != item.id))
                 throw jellyfin::Error("An offline filename already belongs to another video.");
             if (!entries.contains(name)) {
+                auto& deleted = state["deletedDownloads"];
+                const auto pending = std::ranges::find_if(deleted, [&](const Json& entry) {
+                    return entry["name"] == name && matches(entry, session) && entry["itemId"] == item.id;
+                });
+                if (pending != deleted.end()) {
+                    entries[name] = std::move(*pending);
+                    deleted.erase(pending);
+                    return;
+                }
                 entries[name] = {{"name", name}, {"server", session.server}, {"userId", session.userId},
                                  {"itemId", item.id}, {"title", item.name}, {"duration", item.runtimeSeconds},
                                  {"position", 0.0}, {"played", false}, {"dirty", false}, {"revision", 0u}};
@@ -126,34 +136,50 @@ public:
         std::lock_guard lock(mutex());
         const auto state = read();
         std::vector<Json> result;
+        for (const auto& entry : state["deletedDownloads"])
+            if (matches(entry, session)) result.push_back(entry);
         for (const auto& entry : state["downloads"])
             if (matches(entry, session) && entry["dirty"].get<bool>()) result.push_back(entry);
         return result;
     }
 
-    // Pass the revision from pending() so a seek away and back during a network
+    // Pass the entry from pending() so a seek away and back during a network
     // request cannot acknowledge a newer local update at the same position.
-    static void markSynced(const std::string& name, double position, std::optional<std::uint64_t> revision = std::nullopt)
+    static void markSynced(const Json& update)
     {
-        const auto key = filename(name);
+        const auto key = filename(update.at("name").get<std::string>());
         mutate([&](Json& state) {
-            if (!state["downloads"].contains(key)) return;
-            auto& entry = state["downloads"][key];
-            if (entry["position"] == position && (!revision || entry["revision"] == *revision)) entry["dirty"] = false;
+            const auto matchesUpdate = [&](const Json& entry) {
+                return entry["name"] == key && entry["server"] == update.at("server") &&
+                    entry["userId"] == update.at("userId") && entry["itemId"] == update.at("itemId") &&
+                    entry["position"] == update.at("position") && entry["revision"] == update.at("revision");
+            };
+            auto& entries = state["downloads"];
+            if (entries.contains(key) && matchesUpdate(entries[key]))
+                entries[key]["dirty"] = false;
+            std::erase_if(state["deletedDownloads"].get_ref<Json::array_t&>(), matchesUpdate);
         });
     }
 
     static void eraseDownload(const std::string& name)
     {
         const auto key = filename(name);
-        mutate([&](Json& state) { state["downloads"].erase(key); });
+        mutate([&](Json& state) {
+            auto& entries = state["downloads"];
+            if (!entries.contains(key)) return;
+            auto& entry = entries[key];
+            if (entry["dirty"].get<bool>() && entry["server"] != OfflineServer)
+                state["deletedDownloads"].push_back(std::move(entry));
+            entries.erase(key);
+        });
     }
 
 private:
     static constexpr std::size_t MaxBytes = 2 * 1024 * 1024;
     static std::mutex& mutex() { static std::mutex value; return value; }
     static std::string path(const char* suffix = "") { return std::string(CLIENT_STATE_ROOT) + "/client-state.json" + suffix; }
-    static Json empty() { return {{"version", 1}, {"accounts", Json::array()}, {"delays", Json::array()}, {"downloads", Json::object()}}; }
+    static Json empty() { return {{"version", 1}, {"accounts", Json::array()}, {"delays", Json::array()},
+        {"downloads", Json::object()}, {"deletedDownloads", Json::array()}}; }
 
     static void validateSession(const jellyfin::Session& session)
     {
@@ -187,8 +213,9 @@ private:
         try {
             if (!state.is_object() || state.at("version") != 1 || !state.at("accounts").is_array() ||
                 !state.at("delays").is_array() || !state.at("downloads").is_object() || state["accounts"].size() > 8 ||
-                state["delays"].size() + state["downloads"].size() > 2048) return false;
-            for (const auto* group : {"accounts", "delays", "downloads"}) {
+                !state.at("deletedDownloads").is_array() ||
+                state["delays"].size() + state["downloads"].size() + state["deletedDownloads"].size() > 2048) return false;
+            for (const auto* group : {"accounts", "delays", "downloads", "deletedDownloads"}) {
                 for (const auto& entry : state[group]) {
                     jellyfin::Session session{entry.at("server").get<std::string>(), "", entry.at("userId").get<std::string>(), ""};
                     validateSession(session);
@@ -202,12 +229,14 @@ private:
                             if (!std::isfinite(seconds) || std::abs(seconds) > 600) return false;
                         } else {
                             const auto name = entry.at("name").get<std::string>();
-                            if (filename(name) != name || state["downloads"].at(name) != entry || entry.at("title").get<std::string>().size() > 4096) return false;
+                            if (filename(name) != name || entry.at("title").get<std::string>().size() > 4096) return false;
+                            if (std::string_view(group) == "downloads" && state["downloads"].at(name) != entry) return false;
                             for (const auto* field : {"position", "duration"}) {
                                 const auto seconds = entry.at(field).get<double>();
                                 if (!std::isfinite(seconds) || seconds < 0) return false;
                             }
                             if (!entry.at("played").is_boolean() || !entry.at("dirty").is_boolean() || !entry.at("revision").is_number_unsigned()) return false;
+                            if (std::string_view(group) == "deletedDownloads" && !entry["dirty"].get<bool>()) return false;
                         }
                     }
                 }
@@ -219,19 +248,22 @@ private:
     static Json read()
     {
         bool exists = false;
+        const auto close = [](FILE* file) { std::fclose(file); };
         for (const auto* suffix : {"", ".bak", ".tmp"}) {
-            FILE* file = std::fopen(path(suffix).c_str(), "rb");
+            std::unique_ptr<FILE, decltype(close)> file(std::fopen(path(suffix).c_str(), "rb"), close);
             if (!file) {
                 if (errno != ENOENT) throw jellyfin::Error("Could not read client state.");
                 continue;
             }
             exists = true;
             std::string data(MaxBytes + 1, '\0');
-            const auto size = std::fread(data.data(), 1, data.size(), file);
-            const bool failed = std::ferror(file);
-            std::fclose(file);
+            const auto size = std::fread(data.data(), 1, data.size(), file.get());
+            const bool failed = std::ferror(file.get());
+            file.reset();
             if (failed || size > MaxBytes) continue;
-            const auto state = Json::parse(data.begin(), data.begin() + size, nullptr, false);
+            auto state = Json::parse(data.begin(), data.begin() + size, nullptr, false);
+            if (state.is_object() && !state.contains("deletedDownloads"))
+                state["deletedDownloads"] = Json::array();
             if (valid(state)) return state;
         }
         if (exists) throw jellyfin::Error("Client state is damaged and could not be recovered.");
