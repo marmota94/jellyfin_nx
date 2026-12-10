@@ -105,7 +105,7 @@ struct Preferences {
             prefs.backgroundStyle = 0;
         if (prefs.screenSaver != 0 && prefs.screenSaver != 1 && prefs.screenSaver != 5 && prefs.screenSaver != 10)
             prefs.screenSaver = 0;
-        if (prefs.subtitleSize < 20 || prefs.subtitleSize > 48)
+        if (prefs.subtitleSize < 20 || prefs.subtitleSize > 80)
             prefs.subtitleSize = 30;
         if (prefs.subtitleBackground < 0 || prefs.subtitleBackground > 100)
             prefs.subtitleBackground = 50;

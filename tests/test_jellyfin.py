@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
 import os
+import random
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shlex
@@ -39,12 +40,17 @@ def item(item_id, name, kind, **fields):
     return {"Id": item_id, "Name": name, "Type": kind, **fields}
 
 
-def poster_png(red, green, blue):
+def poster_png(red, green, blue, profile=False):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    width, height = 64, 96
-    rows = b"".join(b"\0" + bytes((red + y, green + y // 2, blue)) * width for y in range(height))
+    width, height = (512, 512) if profile else (64, 96)
+    if profile:
+        # An original account image larger than the old byte/dimension limits.
+        pixels = random.Random(42).randbytes(width * height * 3)
+        rows = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+    else:
+        rows = b"".join(b"\0" + bytes((red + y, green + y // 2, blue)) * width for y in range(height))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
@@ -65,8 +71,8 @@ class Jellyfin(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def reply_image(self, colors):
-        data = poster_png(*colors)
+    def reply_image(self, colors, profile=False):
+        data = poster_png(*colors, profile=profile)
         self.send_response(200)
         self.send_header("Content-Type", "image/png")
         self.send_header("Content-Length", str(len(data)))
@@ -133,6 +139,12 @@ class Jellyfin(BaseHTTPRequestHandler):
         posters = {"movie-01": (35, 120, 200), "movie-03": (128, 70, 87), "movie-05": (26, 125, 107),
                    "show-1": (21, 90, 122), "album-1": (29, 52, 106), "actor-1": (14, 37, 83),
                    "episode-1": (58, 41, 92)}
+        if path.path == "/jellyfin/UserImage":
+            assert query == {"userId": ["viewer-id"], "format": ["Jpg"]}
+            authorization = self.headers.get("Authorization", "")
+            if any(f'DeviceId="{device}"' in authorization for device in ("test-failing-shelf", "test-legacy-avatar")):
+                return self.reply(404)
+            return self.reply_image((34, 90, 156), profile=True)
         if path.path == "/jellyfin/Users/viewer-id/Images/Primary":
             assert query["maxWidth"] == ["96"] and query["maxHeight"] == ["96"]
             if 'DeviceId="test-failing-shelf"' in self.headers.get("Authorization", ""):

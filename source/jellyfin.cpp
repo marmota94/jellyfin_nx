@@ -791,9 +791,18 @@ HomeFeed homeFeed(const Session& session, int shelfSize)
     }
     if (safeId(session.userId) && session.userId != "." && session.userId != "..") {
         try {
-            feed.avatar = transfer(session, "/Users/" + session.userId +
-                "/Images/Primary?maxWidth=96&maxHeight=96&quality=85&format=Jpg",
-                nullptr, "Accept: image/jpeg, image/png", 64 * 1024);
+            try {
+                // Current servers return the original profile image, without resizing.
+                feed.avatar = transfer(session, "/UserImage?userId=" + session.userId + "&format=Jpg",
+                    nullptr, "Accept: image/jpeg, image/png", 1024 * 1024);
+            } catch (const Error& error) {
+                if (error.status != 404)
+                    throw;
+                // Older Jellyfin versions expose only the legacy image route.
+                feed.avatar = transfer(session, "/Users/" + session.userId +
+                    "/Images/Primary?maxWidth=96&maxHeight=96&quality=85&format=Jpg",
+                    nullptr, "Accept: image/jpeg, image/png", 1024 * 1024);
+            }
         } catch (const Error&) {
             // Jellyfin returns 404 for accounts without an avatar.
         }

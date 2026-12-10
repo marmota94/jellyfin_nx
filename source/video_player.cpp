@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "video_player.hpp"
 #include "diagnostics.hpp"
+#include "video_cache.hpp"
 
 #include <algorithm>
 #include <array>
@@ -42,7 +43,7 @@ struct SubtitleStyle {
     unsigned alpha;
 
     SubtitleStyle(int size, int backgroundPercent)
-        : size(std::clamp(size, 20, 48)), alpha(std::clamp(backgroundPercent, 0, 100) * 255 / 100) {}
+        : size(std::clamp(size, 20, 80)), alpha(std::clamp(backgroundPercent, 0, 100) * 255 / 100) {}
 };
 
 struct StreamSource {
@@ -431,6 +432,48 @@ private:
     double minimumScale;
 };
 
+// Keep the cache band above the progress bar so cached video behind the
+// playhead remains visible. Box retains the existing focus/scrub behavior.
+class PlaybackTimeline : public Box {
+public:
+    void update(double duration, double playhead, const std::vector<video_cache::Range>& ranges)
+    {
+        if (this->duration == duration && this->playhead == playhead && this->ranges == ranges)
+            return;
+        this->duration = duration;
+        this->playhead = playhead;
+        this->ranges = ranges;
+        Application::requestRedraw();
+    }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height, Style style, FrameContext* ctx) override
+    {
+        Box::draw(vg, x, y, width, height, style, ctx);
+        if (duration <= 0)
+            return;
+        const auto at = [this, width](double seconds) {
+            return width * static_cast<float>(std::clamp(seconds / duration, 0.0, 1.0));
+        };
+        nvgBeginPath(vg);
+        for (const auto& range : ranges)
+            nvgRect(vg, x + at(range.start), y, at(range.end) - at(range.start), height * 0.5f);
+        nvgFillColor(vg, a(nvgRGB(99, 225, 208)));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y + height * 0.65f, at(playhead), height * 0.35f);
+        nvgFillColor(vg, a(Application::getTheme().getColor("aurore/highlight/color1")));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgRect(vg, x + std::clamp(at(playhead) - 1, 0.0f, std::max(0.0f, width - 2)), y, 2, height);
+        nvgFillColor(vg, a(nvgRGB(255, 255, 255)));
+        nvgFill(vg);
+    }
+
+private:
+    double duration = 0, playhead = 0;
+    std::vector<video_cache::Range> ranges;
+};
+
 } // namespace
 
 bool renderSubtitlePreview(aurore::Image& view, const std::string& text, int size, int backgroundPercent)
@@ -599,7 +642,7 @@ struct VideoPlayer::Playback {
         playbackMode->setTextColor(nvgRGB(255, 255, 255));
         overlay->addView(playbackMode);
 
-        progressTrack = new Box(Axis::ROW);
+        progressTrack = new PlaybackTimeline();
         progressTrack->setId("video-timeline");
         if (this->scrub) {
             progressTrack->setFocusable(true);
@@ -625,16 +668,10 @@ struct VideoPlayer::Playback {
                 }, true);
             }
         }
-        progressTrack->setHeight(5);
+        progressTrack->setHeight(8);
         progressTrack->setBackgroundColor(nvgRGBA(255, 255, 255, 82));
         progressTrack->setCornerRadius(2);
         overlay->addView(progressTrack);
-        progress = new Rectangle();
-        progress->setHeight(5);
-        progress->setWidthPercentage(0);
-        progress->setColor(Application::getTheme().getColor("aurore/highlight/color1"));
-        progress->setCornerRadius(2);
-        progressTrack->addView(progress);
 
         auto* controls = new Box(Axis::ROW);
         controls->setAlignItems(AlignItems::CENTER);
@@ -802,17 +839,55 @@ struct VideoPlayer::Playback {
 
     bool seekTo(double seconds)
     {
-        if (!isPlaying() || !streams.current->seekable || !std::isfinite(seconds) || seconds < 0)
+        if (!isPlaying() || !std::isfinite(seconds) || seconds < startSeconds)
             return false;
-        int seekable = 0;
-        if (mpv_get_property(handle, "seekable", MPV_FORMAT_FLAG, &seekable) < 0 || !seekable)
+        // Refresh on demand, including while paused: the byte budget can prune
+        // a range between the timeline's periodic updates and this command.
+        refreshCache();
+        const bool cached = video_cache::contains(video_cache::window(cacheRanges, position(), duration), seconds);
+        if (!cached && !streams.current->seekable)
             return false;
-        const auto target = std::to_string(seconds);
+        if (!cached) {
+            int seekable = 0;
+            if (mpv_get_property(handle, "seekable", MPV_FORMAT_FLAG, &seekable) < 0 || !seekable)
+                return false;
+        }
+        // Native Direct Play uses the full media clock; a progressive stream
+        // uses a clock relative to its last server-side start position.
+        const auto target = std::to_string(seconds - startSeconds);
         const char* command[]{"seek", target.c_str(), "absolute+exact", nullptr};
         const int result = mpv_command_async(handle, 0, command);
         if (result < 0)
             diagnostics::log("video", "native_seek_failed", result);
+        else
+            diagnostics::log("video", cached ? "cached_seek" : "native_seek");
         return result >= 0;
+    }
+
+    void refreshCache()
+    {
+        cacheRanges.clear();
+        if (!handle || awaitingStart || !isPlaying())
+            return;
+        mpv_node cache{};
+        if (mpv_get_property(handle, "demuxer-cache-state", MPV_FORMAT_NODE, &cache) >= 0) {
+            // Exact seeks with delayed audio/subtitles can require earlier
+            // packets. Only advertise targets whose preroll is cached too.
+            double preroll = 0;
+            for (const auto* property : {"audio-delay", "sub-delay"}) {
+                double delay = 0;
+                if (mpv_get_property(handle, property, MPV_FORMAT_DOUBLE, &delay) >= 0 && std::isfinite(delay))
+                    preroll = std::max(preroll, delay);
+            }
+            cacheRanges = video_cache::readRanges(cache, startSeconds, preroll);
+            mpv_free_node_contents(&cache);
+        }
+    }
+
+    void updateTimeline()
+    {
+        progressTrack->update(duration, scrubPosition.value_or(position()),
+            video_cache::window(cacheRanges, position(), duration));
     }
 
     bool setExternalSubtitle(const std::string& srt)
@@ -1028,11 +1103,11 @@ struct VideoPlayer::Playback {
         };
         const auto [tracks, selected] = audioTrackCounts();
         const auto resolution = streamResolution();
+        const auto delivery = streams.current->seekable ? "video/direct_play"_i18n : "video/server_stream"_i18n;
         debugLines[0]->setText("video/debug_title"_i18n);
-        debugLines[1]->setText(getStr("video/debug_stream", streams.current->seekable
-            ? "video/direct_play"_i18n : "video/server_stream"_i18n,
+        debugLines[1]->setText(getStr("video/debug_stream", delivery,
             resolution.empty() ? "—" : resolution, property("video-format")));
-        debugLines[2]->setText(getStr("video/debug_tracks", selected, tracks, property("audio-codec-name")));
+        debugLines[2]->setText(getStr("video/debug_tracks", delivery, selected, tracks, property("audio-codec-name")));
         debugLines[3]->setText(getStr("video/debug_audio", number("audio-params/samplerate"),
             property("current-ao"), number("audio-out-params/samplerate")));
         debugLines[4]->setText(getStr("video/debug_timing", playbackTime(position()), number("frame-drop-count")));
@@ -1252,6 +1327,12 @@ struct VideoPlayer::Playback {
             scrubPosition.reset();
             showStatus();
         }
+        if (const auto now = Clock::now(); now - cacheSampled >= std::chrono::milliseconds(250)) {
+            cacheSampled = now;
+            refreshCache();
+            if (!overlay->isHidden())
+                updateTimeline();
+        }
         if (nextPrompt) {
             const bool prompt = duration > 0 && canAutoHide() && duration - position() <= 15;
             const auto visibility = prompt ? Visibility::VISIBLE : Visibility::GONE;
@@ -1351,8 +1432,9 @@ private:
     double userSubtitleDelay = 0;
     std::int64_t externalSubtitleId = -1;
     Clock::time_point debugSampled{};
-    Box* progressTrack = nullptr;
-    Rectangle* progress = nullptr;
+    PlaybackTimeline* progressTrack = nullptr;
+    std::vector<video_cache::Range> cacheRanges;
+    Clock::time_point cacheSampled{};
     Button* button = nullptr;
     Button* seekBack = nullptr;
     Button* seekForward = nullptr;
@@ -1553,8 +1635,15 @@ private:
 #endif
         setOption("demuxer", "lavf");
         setOption("demuxer-lavf-o", "enable_drefs=0,use_absolute_path=0,format_whitelist=%21%mov,matroska,webm,srt");
-        setOption("demuxer-max-bytes", "12MiB");
-        setOption("demuxer-max-back-bytes", "0");
+        // The custom jellyfinnx:// callback does not advertise itself as a
+        // network stream to mpv, so enable its packet cache explicitly.
+        setOption("cache", "yes");
+        setOption("cache-on-disk", "no");
+        setOption("cache-secs", "120");
+        setOption("demuxer-seekable-cache", "yes");
+        setOption("demuxer-max-bytes", video_cache::ForwardBytes);
+        setOption("demuxer-max-back-bytes", video_cache::BackwardBytes);
+        setOption("demuxer-donate-buffer", "no");
         setOption("audio-channels", "stereo");
         setOption("audio-samplerate", "48000");
         setOption("audio-format", "s16");
@@ -1669,6 +1758,8 @@ private:
         diagnostics::log("video", "loading");
         loadCommand = id;
         awaitingStart = true;
+        cacheRanges.clear();
+        cacheSampled = {};
         state = State::Opening;
         startSeconds = seekable ? 0 : position;
         elapsed = seekable ? position : 0;
@@ -1737,8 +1828,7 @@ private:
     void showStatus()
     {
         progressTrack->setVisibility(duration > 0 ? Visibility::VISIBLE : Visibility::GONE);
-        if (duration > 0)
-            progress->setWidthPercentage(static_cast<float>(100 * std::clamp(scrubPosition.value_or(position()) / duration, 0.0, 1.0)));
+        updateTimeline();
         switch (state) {
             case State::Opening: status->setText("video/opening"_i18n); break;
             case State::Ended: status->setText("video/finished"_i18n); break;

@@ -4,6 +4,17 @@ A Nintendo Switch homebrew Jellyfin client for browsing and playing movies,
 episodes, and music. It uses [Aurore v1.1.0](https://github.com/JigSawFr/Aurore/releases/tag/v1.1.0)
 with Cadran, mpv, NVTEGRA hardware decoding, and deko3d rendering.
 
+## Screenshots
+
+Fresh captures from Jellyfin NX running on a Nintendo Switch, using the
+Spanish interface and Midnight Blue theme.
+
+| Home | Movie library |
+| --- | --- |
+| ![Home dashboard with featured movies and Continue Watching](docs/screenshots/home.jpg) | ![Movie library with poster grid, search, sorting, and pagination](docs/screenshots/library.jpg) |
+| **Title details** | **Appearance settings** |
+| ![Movie details with playback controls, synopsis, and cast](docs/screenshots/details.jpg) | ![Appearance settings for language, theme, backgrounds, and screensaver](docs/screenshots/settings.jpg) |
+
 ## Features
 
 - Zero-copy NVTEGRA/deko3d video, local subtitles, and PQ/HLG HDR-to-SDR conversion.
@@ -68,6 +79,11 @@ bundled. CMake's packaged output is also in `build/aurore-switch/`.
    episode when available. Audio, CC, and Bitrate menus retain your position.
    The clock control adjusts subtitle delay; positive values display captions
    later. Chapter and skip controls use metadata supplied by the server.
+   A cyan band above the timeline marks video available for cached seeking,
+   within two minutes ahead of or behind the current position. The RAM packet
+   cache has a 256 MiB budget (128 MiB per direction); high bitrates can shorten
+   the available range. Forward video fills as the server sends it. Seeks
+   outside the cache use the server or normal Direct Play seeking.
    Active video keeps the Switch awake. Normal idle behavior returns when you
    pause or exit playback. Leaving an episode or movie updates its resume
    position immediately and reports it to Jellyfin. A fresh app launch reads
@@ -165,6 +181,9 @@ Switch and are sequential; independent host work can run in parallel.
 
 Use a C++23 compiler, OpenSSL, pkg-config, libcurl and nlohmann-json development
 headers. Driver tests also need the pinned SDK headers/source preparation.
+The cache policy/drawing test needs mpv headers. With host libmpv and FFmpeg
+installed, `python3 tests/test_video_cache_mpv.py` also exercises real cached
+seeks through a non-seekable callback and eviction under a small RAM budget.
 
 ```sh
 python3 tests/test_jellyfin.py
@@ -174,6 +193,7 @@ python3 tests/test_autoplay.py
 python3 tests/test_remote_control.py
 python3 tests/test_local_remote.py
 python3 tests/test_playback_lifetimes.py
+python3 tests/test_video_cache.py
 python3 tests/test_sdl_audio_lifetime.py
 python3 tests/test_sdl_audio_playback.py
 ```

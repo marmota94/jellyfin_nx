@@ -49,7 +49,8 @@ public:
         tile->registerClickAction(std::move(open));
         row->addView(tile);
 
-        auto* art = addArtwork(tile, item, tileWidth - 16, artHeight, "poster-" + item.id, tile);
+        auto* art = addArtwork(tile, item, tileWidth - 16, artHeight, "poster-" + item.id, tile,
+                               ImageScalingType::FILL);
 
         if (progress > 0) {
             auto* bar = new cadran::kit::Bar();
@@ -93,7 +94,8 @@ public:
     }
 
     aurore::Box* addArtwork(aurore::Box* parent, const jellyfin::Item& item, int width, int height,
-                            const std::string& imageId, aurore::View* focus = nullptr)
+                            const std::string& imageId, aurore::View* focus = nullptr,
+                            aurore::ImageScalingType scaling = aurore::ImageScalingType::FIT)
     {
         using namespace aurore;
         auto* art = new Box(Axis::COLUMN);
@@ -112,7 +114,7 @@ public:
         image->setId(imageId);
         image->setDimensions(width, height);
         image->setCornerRadius(6);
-        image->setScalingType(ImageScalingType::FIT);
+        image->setScalingType(scaling);
         image->setVisibility(Visibility::GONE);
         art->addView(image);
         tiles.push_back({item.posterId.empty() ? item.id : item.posterId, item.posterTag, focus, image, placeholder});

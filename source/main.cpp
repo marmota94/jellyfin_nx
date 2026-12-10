@@ -2269,7 +2269,7 @@ private:
         avatar->setShrink(0);
         avatar->setCornerRadius(21);
         avatar->setScalingType(ImageScalingType::FILL);
-        if (dashboard && PosterGallery::loadImage(avatar, dashboard->avatar)) {
+        if (dashboard && PosterGallery::loadImage(avatar, dashboard->avatar, 2048)) {
             profile->addView(avatar);
         } else {
             delete avatar;
@@ -2295,6 +2295,7 @@ private:
         profileName->setId("dashboard-profile-name");
         profileName->setSingleLine(true);
         auto* serverRow = row(identity);
+        serverRow->setMarginTop(12);
         serverRow->setGap(5);
         serverRow->setAlignItems(AlignItems::CENTER);
         serverRow->addView(cadran::kit::icon("server", 15, "cadran/text2"));
@@ -2624,6 +2625,16 @@ private:
                 panel->setAlignItems(AlignItems::CENTER);
                 panel->setJustifyContent(JustifyContent::CENTER);
                 panel->addView(cadran::kit::qr(url, 250, "app/trailer"_i18n, "app/trailer_scan"_i18n, 430));
+                // Keep focus inside this activity so B reaches its back action.
+                auto* back = new Button();
+                back->setId("trailer-back");
+                back->setText("app/back"_i18n);
+                back->setWidth(250);
+                back->registerClickAction([](View*) {
+                    Application::popActivity();
+                    return true;
+                });
+                panel->addView(back);
                 auto* page = new AppletFrame(panel);
                 page->setTitle("app/trailer"_i18n);
                 page->registerAction("app/back"_i18n, BUTTON_B, [](View*) {
@@ -3345,9 +3356,9 @@ private:
         playerLanguageSetting(card, "player-audio-language", false);
         playerLanguageSetting(card, "player-subtitle-language", true);
         card->addView(cadran::kit::label("app/player_language_hint"_i18n, 16, "cadran/text2"));
-        constexpr std::array sizes{20, 30, 40, 48};
+        constexpr std::array sizes{20, 30, 40, 48, 56, 64, 72, 80};
         const auto index = std::ranges::find(sizes, preferences.subtitleSize) - sizes.begin();
-        choice(card, "subtitle-size", "app/subtitle_size"_i18n, {"20", "30", "40", "48"},
+        choice(card, "subtitle-size", "app/subtitle_size"_i18n, {"20", "30", "40", "48", "56", "64", "72", "80"},
                index == int(sizes.size()) ? 1 : index, [this, sizes](int value) {
             preferences.subtitleSize = sizes[value];
             settingsFocus = "subtitle-size";

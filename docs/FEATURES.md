@@ -10,6 +10,7 @@
 | Subtitle timing | The playback clock button adjusts delay in 0.25-second steps, from -10 to +10 seconds. Positive values show captions later. Values are saved per account and video, including offline playback. |
 | Chapters | Open the playback chapter button, then choose a chapter. |
 | Seek previews | Focus the timeline and scrub. Jellyfin Trickplay sprites are used when present; chapter images are the fallback. Missing metadata leaves normal seeking available. |
+| Rolling RAM cache | The cyan band above timeline progress shows cached seek ranges within 120 seconds in each direction. Compressed packets and metadata have a 128 MiB forward / 128 MiB backward budget (mpv may exceed a limit by the packet being read); decoded frames and other player allocations are separate. High bitrates can shorten the range, and forward data must arrive first. Cached seeks also work with progressive server streams; misses retain the server restart fallback. No cache is written to the SD card. |
 | Intro / credits | The skip button seeks to the end of the segment containing the current position. It uses server media-segment metadata, which requires a provider on the server. |
 | Servers / accounts | **Settings → Account → Add server or account**, then sign in normally. Saved accounts appear on login and in Account settings. Switching keeps the other account's token; Sign out removes the active saved account. Passwords are never saved. |
 | Music queue | Starting a track loads its album/playlist listing, bounded to 512 tracks. Previous/Next, Shuffle, and Repeat Off/All/One are in the music player. |
@@ -33,11 +34,27 @@ python3 tests/test_autoplay.py
 python3 tests/test_remote_control.py
 python3 tests/test_local_remote.py
 python3 tests/test_playback_lifetimes.py
+python3 tests/test_video_cache.py
 python3 tests/test_sdl_audio_lifetime.py
 python3 tests/test_sdl_audio_playback.py
 ```
 
 The expanded `jellyfin_deko_probe_package` includes independent PQ/HLG GPU color comparisons, tagged Main10 playback fixtures, and production `VideoPlayer` offline playback with seek, pause, subtitle-delay changes, reload, persisted resume, and texture cleanup checks. Its temporary media filename is unique; client-state checks use the separate `feature-probe-state` directory.
+
+### Rolling cache, 2026-12-07
+
+The Switch production NRO builds with the pinned mpv 0.39.0 backend. The host
+cache test covers parsing, two-minute window clipping, gaps, progressive clock
+offsets, stream replacement, native/server fallback decisions, subtitle preroll,
+RAM options and timeline draw geometry. `tests/test_video_cache_mpv.py` passed
+with Debian host libmpv 0.35.1: real paused forward/backward seeks, offset seeks
+and delayed external subtitles used the cache without a stream reopen or
+low-level seek. A 256 KiB budget per direction forced packet eviction over
+eight seeks and stayed within the budget plus packet overhead. Autoplay,
+playback lifetime and remote-control host regressions also passed.
+
+These are host checks and a Switch cross-build. The cyan timeline appearance,
+full application memory use and seek latency have not yet been checked on Switch.
 
 ### Switch browser remote, 2026-12-06
 

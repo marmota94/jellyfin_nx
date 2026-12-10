@@ -39,6 +39,7 @@ int main(int argc, char** argv)
     preferences.shelfSize = 4;
     preferences.screenSaver = 5;
     preferences.automaticUpdates = true;
+    preferences.subtitleSize = 80;
     assert(preferences.save());
     preferences.pageSize = 50;
     assert(preferences.save());
@@ -50,6 +51,7 @@ int main(int argc, char** argv)
     assert(preferences.sidebarCollapsed && preferences.titleBar == 1);
     assert(preferences.dashboardStyle == 1 && preferences.dashboardSections == 5 && preferences.shelfSize == 4);
     assert(preferences.screenSaver == 5 && preferences.automaticUpdates);
+    assert(preferences.subtitleSize == 80);
     std::filesystem::copy_file(Preferences::Path, Preferences::Backup);
     std::ofstream(Preferences::Path) << "{";
     const auto recoveredPreferences = Preferences::load();
@@ -102,6 +104,7 @@ int main(int argc, char** argv)
     const auto home = jellyfin::homeFeed(session);
     assert(home.serverName == "Mock Cinema" && home.serverVersion == "10.11.0");
     assert(home.avatar.starts_with("\x89PNG"));
+    assert(home.avatar.size() > 64 * 1024);
     assert(!home.resume.unavailable && home.resume.items.size() == 2);
     const auto& episode = home.resume.items[0];
     assert(episode.id == "episode-1" && episode.seriesName == "Example Show");
@@ -127,6 +130,8 @@ int main(int argc, char** argv)
     assert(!home.favorites.unavailable && home.favorites.items.size() == 1 && home.favorites.items[0].id == "movie-05");
 
     auto incompleteSession = session;
+    incompleteSession.deviceId = "test-legacy-avatar";
+    assert(jellyfin::homeFeed(incompleteSession).avatar.starts_with("\x89PNG"));
     incompleteSession.deviceId = "test-failing-shelf";
     const auto incomplete = jellyfin::homeFeed(incompleteSession);
     assert(incomplete.avatar.empty());
