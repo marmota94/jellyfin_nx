@@ -618,6 +618,10 @@ private:
         if (!video) { previewKey.clear(); previewEncoded.clear(); previewFrame.clear(); return; }
         const auto target = video->previewPosition();
         if (!target || !media || !offlineName.empty()) {
+            if (previewEncoded.empty()) {
+                previewKey.clear();
+                previewFrame.clear();
+            }
             video->previewImage()->setVisibility(Visibility::GONE); return;
         }
         std::string key, frameKey;
@@ -645,10 +649,23 @@ private:
         }
         if (key != previewKey) {
             video->previewImage()->setVisibility(Visibility::GONE);
-            if (!previewJob.valid()) previewJob = std::async(std::launch::async,
-                [connection = session, item = selected, sprite, chapter, page, key] {
-                    return std::pair{key, sprite ? jellyfin::trickplayImage(connection,item,*sprite,page) : jellyfin::chapterImage(connection,item,*chapter)};
-                });
+            if (!previewJob.valid()) {
+                try {
+                    previewJob = std::async(std::launch::async,
+                        [connection = session, item = selected, sprite, chapter, page, key] {
+                            std::string image;
+                            try {
+                                image = sprite ? jellyfin::trickplayImage(connection, item, *sprite, page) :
+                                    jellyfin::chapterImage(connection, item, *chapter);
+                            } catch (const std::exception&) {}
+                            return std::pair{key, std::move(image)};
+                        });
+                } catch (const std::exception&) {
+                    diagnostics::log("video", "preview_worker_start_failed");
+                    previewKey = std::move(key);
+                    previewEncoded.clear();
+                }
+            }
             return;
         }
         if (frameKey == previewFrame) {
@@ -738,16 +755,20 @@ private:
         std::vector<nlohmann::json> entries;
         try { entries = ClientState::pending(session); } catch (const std::exception&) { return; }
         if (entries.empty()) return;
-        offlineSync = std::async(std::launch::async, [connection = session, entries] {
-            for (const auto& entry : entries) {
-                try {
-                    jellyfin::Item item; item.id = entry.value("itemId", "");
-                    const double position = entry.value("position", 0.0);
-                    jellyfin::syncOfflineProgress(connection, item, position, entry.value("played", false));
-                    ClientState::markSynced(entry);
-                } catch (const std::exception&) {}
-            }
-        });
+        try {
+            offlineSync = std::async(std::launch::async, [connection = session, entries = std::move(entries)] {
+                for (const auto& entry : entries) {
+                    try {
+                        jellyfin::Item item; item.id = entry.value("itemId", "");
+                        const double position = entry.value("position", 0.0);
+                        jellyfin::syncOfflineProgress(connection, item, position, entry.value("played", false));
+                        ClientState::markSynced(entry);
+                    } catch (const std::exception&) {}
+                }
+            });
+        } catch (const std::exception&) {
+            diagnostics::log("offline", "sync_worker_start_failed");
+        }
     }
 
     void cancelAutoplay()

@@ -245,7 +245,7 @@ private:
         } catch (const std::exception&) { return false; }
     }
 
-    static Json read()
+    static Json read(const char** recoveredSuffix = nullptr)
     {
         bool exists = false;
         const auto close = [](FILE* file) { std::fclose(file); };
@@ -264,7 +264,10 @@ private:
             auto state = Json::parse(data.begin(), data.begin() + size, nullptr, false);
             if (state.is_object() && !state.contains("deletedDownloads"))
                 state["deletedDownloads"] = Json::array();
-            if (valid(state)) return state;
+            if (valid(state)) {
+                if (recoveredSuffix) *recoveredSuffix = suffix;
+                return state;
+            }
         }
         if (exists) throw jellyfin::Error("Client state is damaged and could not be recovered.");
         return empty();
@@ -273,14 +276,22 @@ private:
     template<class Change> static void mutate(Change change)
     {
         std::lock_guard lock(mutex());
-        auto state = read();
+        const char* recoveredSuffix = "";
+        auto state = read(&recoveredSuffix);
         change(state);
         if (!valid(state)) throw jellyfin::Error("Client state storage limit exceeded.");
         const auto data = state.dump();
         if (data.size() > MaxBytes) throw jellyfin::Error("Client state storage limit exceeded.");
         std::error_code error;
         std::filesystem::create_directories(CLIENT_STATE_ROOT, error);
-        if (error || (::unlink(path(".tmp").c_str()) != 0 && errno != ENOENT)) throw jellyfin::Error("Could not prepare client state.");
+        if (error) throw jellyfin::Error("Could not prepare client state.");
+        if (*recoveredSuffix) {
+            // Preserve the last valid state before reusing its recovery filename.
+            if ((::unlink(path().c_str()) != 0 && errno != ENOENT) ||
+                std::rename(path(recoveredSuffix).c_str(), path().c_str()) != 0)
+                throw jellyfin::Error("Could not restore client state.");
+        }
+        if (::unlink(path(".tmp").c_str()) != 0 && errno != ENOENT) throw jellyfin::Error("Could not prepare client state.");
         const int fd = ::open(path(".tmp").c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (fd < 0) throw jellyfin::Error("Could not write client state.");
         std::size_t sent = 0;

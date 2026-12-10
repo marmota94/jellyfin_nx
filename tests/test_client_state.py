@@ -16,6 +16,18 @@ PROGRAM = r'''
 #include <thread>
 #include <vector>
 using S = ClientState;
+bool failFlush = false;
+bool failInstall = false;
+extern "C" int __real_fsync(int);
+extern "C" int __real_rename(const char*, const char*);
+extern "C" int __wrap_fsync(int fd) {
+    if (failFlush) { errno = EIO; return -1; }
+    return __real_fsync(fd);
+}
+extern "C" int __wrap_rename(const char* from, const char* to) {
+    if (failInstall && std::string_view(from).ends_with(".tmp")) { errno = EIO; return -1; }
+    return __real_rename(from, to);
+}
 template<class F> void rejected(F operation) {
     bool caught = false;
     try { operation(); } catch (const jellyfin::Error&) { caught = true; }
@@ -53,6 +65,10 @@ int main(int argc, char** argv) {
         assert(S::delay(a, item.id) == -1.5);
         const auto pending = S::pending(a); assert(pending.size() == 1);
         assert(pending[0]["position"] == 120 && pending[0]["played"] == true);
+    } else if (mode == "fail-flush" || mode == "fail-install") {
+        failFlush = mode == "fail-flush";
+        failInstall = mode == "fail-install";
+        rejected([&]{ S::setDelay(a, item.id, 2); });
     } else if (mode == "concurrent") {
         std::vector<std::thread> threads;
         for (int worker = 0; worker < 4; ++worker) threads.emplace_back([&, worker] {
@@ -105,7 +121,7 @@ def main():
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++23", "-Wall", "-Wextra", "-Werror", "-pthread",
                         f'-DCLIENT_STATE_ROOT="{state_root.as_posix()}"', "-I", str(ROOT / "source"),
                         "-I", str(ROOT / "vendor/aurore/library/include/aurore/extern"),
-                        str(source), "-o", str(binary)], check=True)
+                        str(source), "-Wl,--wrap=fsync", "-Wl,--wrap=rename", "-o", str(binary)], check=True)
         def run(mode):
             subprocess.run([str(binary), mode], check=True)
         run("create")
@@ -124,10 +140,15 @@ def main():
         backup.write_bytes(pristine)
         path.write_text("{broken")
         run("verify")
-        backup.unlink()
+        run("fail-install")
+        run("verify")
+        path.unlink()
         temporary.write_bytes(pristine)
         run("verify")  # interrupted first save has only its complete temp file
+        run("fail-flush")
+        run("verify")
         path.unlink()
+        temporary.write_bytes(pristine)
         run("verify")
         path.write_bytes(pristine)
         temporary.unlink()
