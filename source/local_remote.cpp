@@ -113,7 +113,7 @@ std::map<std::string, std::string> query(std::string_view value)
             throw HttpError{400, "Invalid query."};
         auto name = decode(field.substr(0, equals));
         auto content = decode(field.substr(equals + 1));
-        if (name != "parent" && name != "search" && name != "start")
+        if (name != "parent" && name != "search" && name != "start" && name != "resume")
             throw HttpError{400, "Invalid query."};
         if (!fields.emplace(std::move(name), std::move(content)).second)
             throw HttpError{400, "Duplicate query field."};
@@ -275,7 +275,12 @@ struct LocalRemote::Impl {
         if ((!parent.empty() && !safeId(parent)) || search.size() > 200 || (!parent.empty() && !search.empty()))
             throw HttpError{400, "Invalid browse request."};
         Page page;
-        if (!search.empty()) page = searchAll(session, start, PageSize, search, Sort::Default, &stopped);
+        if (fields.contains("resume")) {
+            if (fields["resume"] != "1" || !parent.empty() || !search.empty() || start != 0)
+                throw HttpError{400, "Invalid resume request."};
+            page.items = resumeItems(session, 10, &stopped);
+            page.total = static_cast<int>(page.items.size());
+        } else if (!search.empty()) page = searchAll(session, start, PageSize, search, Sort::Default, &stopped);
         else if (!parent.empty()) {
             const auto item = itemById(session, parent, &stopped);
             if (stopped) return Json::object();
@@ -296,6 +301,10 @@ struct LocalRemote::Impl {
                 item.type == "MusicVideo" || item.type == "Audio";
             items.push_back({{"id", item.id}, {"name", item.name}, {"type", item.type},
                 {"folder", folder(item)}, {"playable", playable}});
+            if (item.type == "Episode" && item.episodeNumber >= 0)
+                items.back()["episodeNumber"] = item.episodeNumber;
+            if (!item.collection.empty())
+                items.back()["collectionType"] = item.collection;
         }
         return {{"items", std::move(items)}, {"total", page.total}};
     }
@@ -307,10 +316,22 @@ struct LocalRemote::Impl {
             throw HttpError{400, "Invalid command."};
         const auto name = value["command"].get<std::string>();
         Json event;
-        if (name == "Play") {
+        if (name == "Play" || name == "Resume") {
             if (!value.contains("id") || !value["id"].is_string() || !safeId(value["id"].get<std::string>()))
                 throw HttpError{400, "Invalid media ID."};
             event = {{"MessageType", "Play"}, {"Data", {{"ItemIds", Json::array({value["id"]})}, {"PlayCommand", "PlayNow"}}}};
+            if (name == "Resume")
+                event["Data"]["ResumeFromBookmark"] = true;
+        } else if (name == "SetAudioStreamIndex" || name == "SetSubtitleStreamIndex") {
+            if (!value.contains("index") || !value["index"].is_number_integer() ||
+                !value.contains("id") || !value["id"].is_string())
+                throw HttpError{400, "Invalid track selection."};
+            const auto& id = value["id"].get_ref<const std::string&>();
+            const auto index = value["index"].get<double>();
+            if (id.empty() || id.size() > 255 || index < (name == "SetSubtitleStreamIndex" ? -1 : 0) || index > 4096)
+                throw HttpError{400, "Invalid track selection."};
+            event = {{"MessageType", "GeneralCommand"}, {"Data", {{"Name", name}, {"ExpectedItemId", id},
+                {"Arguments", {{"Index", std::to_string(static_cast<int>(index))}}}}}};
         } else {
             if (name != "PlayPause" && name != "Pause" && name != "Unpause" && name != "Stop" &&
                 name != "NextTrack" && name != "PreviousTrack" && name != "Rewind" &&

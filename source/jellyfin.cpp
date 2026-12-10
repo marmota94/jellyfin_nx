@@ -722,6 +722,13 @@ Page libraries(const Session& session, const std::atomic<bool>* cancelled)
     return readPage(request(session, "/UserViews?UserId=" + session.userId, nullptr, false, cancelled));
 }
 
+std::vector<Item> resumeItems(const Session& session, int limit, const std::atomic<bool>* cancelled)
+{
+    return readPage(request(session, "/UserItems/Resume?UserId=" + session.userId +
+        "&Fields=Overview&EnableImages=true&EnableImageTypes=Primary,Backdrop&Limit=" + std::to_string(limit) +
+        "&MediaTypes=Video&EnableUserData=true&EnableTotalRecordCount=false", nullptr, false, cancelled)).items;
+}
+
 HomeFeed homeFeed(const Session& session, int shelfSize)
 {
     HomeFeed feed;
@@ -742,8 +749,7 @@ HomeFeed homeFeed(const Session& session, int shelfSize)
     };
 
     load(feed.resume, [&] {
-        return readPage(request(session, "/UserItems/Resume?" + common + limit +
-            "&MediaTypes=Video&EnableUserData=true&EnableTotalRecordCount=false")).items;
+        return resumeItems(session, static_cast<int>(count));
     });
     load(feed.nextUp, [&] {
         return readPage(request(session, "/Shows/NextUp?" + common + limit +

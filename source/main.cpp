@@ -426,6 +426,7 @@ private:
     int episodesPlayed = 0;
     std::future<void> offlineSync;
     std::unique_ptr<jellyfin::LocalRemote> remote;
+    std::chrono::steady_clock::time_point remoteStatusAt{};
     std::string remoteToken;
     bool remoteFailed = false;
     std::chrono::steady_clock::time_point remoteRetryAt{};
@@ -502,6 +503,7 @@ private:
             remoteRetryAt = now + std::chrono::seconds(10);
             try {
                 remote = std::make_unique<jellyfin::LocalRemote>(session, makeDeviceId());
+                remoteStatusAt = {};
                 remoteFailed = false;
             } catch (const std::exception&) {
                 remoteFailed = true;
@@ -510,12 +512,11 @@ private:
             if (screen == Screen::Settings) { preserveFocus(); dirty = true; }
             if (!remote) return;
         }
-        remote->setStatus({{"title", video ? selected.name : music ? music->currentTrack().name : ""},
-            {"active", video != nullptr || music != nullptr},
-            {"paused", video ? video->isPaused() : music ? music->isPaused() : false},
-            {"position", video ? video->position() : music ? music->position() : 0.0},
-            {"duration", video ? (media ? media->runtimeSeconds : selected.runtimeSeconds) :
-                music ? music->currentTrack().runtimeSeconds : 0.0}});
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= remoteStatusAt) {
+            publishRemoteStatus();
+            remoteStatusAt = now + std::chrono::milliseconds(500);
+        }
         // render() replaces the player after a completed Play job. Keep follow-up
         // pause/seek commands queued until that new player has been created.
         if (job.valid() || (screen == Screen::Video && (dirty || !video)) ||
@@ -548,6 +549,9 @@ private:
                         }
                     }
                 } else if (type == "GeneralCommand" && video) {
+                    if (data.contains("ExpectedItemId") &&
+                        (data["ExpectedItemId"] != selected.id || screen != Screen::Video || !video->isPlaying()))
+                        continue;
                     const auto name = data.value("Name", "");
                     const auto args = data.value("Arguments", nlohmann::json::object());
                     const auto raw = args.value("Index", "");
@@ -556,18 +560,24 @@ private:
                     const bool subtitle = name == "SetSubtitleStreamIndex";
                     if (name != "SetAudioStreamIndex" && !subtitle) continue;
                     if (video->selectTrack(subtitle, index)) {
-                        if (subtitle) { videoOptions.subtitleIndex = index; videoOptions.separateSubtitle = false; externalSubtitle.clear(); }
+                        if (subtitle) {
+                            requestedSubtitle = -1;
+                            videoOptions.subtitleIndex = index;
+                            videoOptions.separateSubtitle = false;
+                            externalSubtitle.clear();
+                        }
                         else videoOptions.audioIndex = index;
                     } else if (subtitle && index < 0 && video->clearExternalSubtitle()) {
+                        requestedSubtitle = -1;
                         videoOptions.subtitleIndex = -1; videoOptions.separateSubtitle = false; externalSubtitle.clear();
                     } else if (subtitle && !subtitleJob.valid()) {
                         if (const auto* version = currentVideoVersion()) {
                             const auto track = std::ranges::find(version->subtitles,index,&jellyfin::MediaTrack::index);
                             if (track != version->subtitles.end() && jellyfin::isTextSubtitle(*track)) {
-                                requestedSubtitle = index;
                                 subtitleJob = std::async(std::launch::async,[connection=session,item=selected,version=*version,index] {
                                     return jellyfin::textSubtitle(connection,item,version,index);
                                 });
+                                requestedSubtitle = index;
                             }
                         }
                     } else if (!subtitle) {
@@ -607,6 +617,47 @@ private:
                 }
             } catch (const std::exception&) { diagnostics::log("remote", "invalid_command"); }
         }
+    }
+
+    void publishRemoteStatus()
+    {
+        nlohmann::json status{{"title", video ? selected.name : music ? music->currentTrack().name : ""},
+            {"active", video != nullptr || music != nullptr},
+            {"paused", video ? video->isPaused() : music ? music->isPaused() : false},
+            {"position", video ? video->position() : music ? music->position() : 0.0},
+            {"duration", video ? videoDuration() : music ? music->currentTrack().runtimeSeconds : 0.0}};
+        if (video && videoStream && screen == Screen::Video && video->isPlaying()) {
+            auto& tracks = status["tracks"];
+            tracks["itemId"] = selected.id;
+            for (bool subtitles : {false, true}) {
+                auto current = subtitles ? videoOptions.subtitleIndex : videoOptions.audioIndex;
+                if (!subtitles && !current)
+                    current = videoStream->audioIndex;
+                if (videoStream->directPlay && !(subtitles && videoOptions.separateSubtitle)) {
+                    const auto active = video->activeTrack(subtitles);
+                    if (active >= 0 || subtitles)
+                        current = active;
+                }
+                auto options = nlohmann::json::array();
+                if (!offlineName.empty()) {
+                    for (const auto& [index, label] : video->tracks(subtitles))
+                        options.push_back({{"index", index}, {"label", label}});
+                } else if (const auto* version = currentVideoVersion()) {
+                    for (const auto& track : subtitles ? version->subtitles : version->audio) {
+                        if (track.index >= 0 && track.index <= 4096 &&
+                            (!subtitles || videoStream->directPlay || jellyfin::isTextSubtitle(track)))
+                            options.push_back({{"index", track.index}, {"label", mediaTrackLabel(track)}});
+                    }
+                }
+                if (subtitles && (!options.empty() || current.value_or(-1) >= 0))
+                    options.insert(options.begin(), nlohmann::json{{"index", -1}, {"label", "Off"}});
+                auto& menu = tracks[subtitles ? "subtitles" : "audio"];
+                menu["options"] = std::move(options);
+                menu["selected"] = current ? nlohmann::json(*current) : nlohmann::json(nullptr);
+                menu["busy"] = subtitles && requestedSubtitle >= 0 && subtitleJob.valid();
+            }
+        }
+        remote->setStatus(std::move(status));
     }
 
     void tickSeekPreview()
@@ -1516,10 +1567,12 @@ private:
         if (const double duration = videoDuration(); duration > 0)
             videoOptions.startSeconds = std::min(videoOptions.startSeconds, std::max(0.0, duration - 1));
         if (remoteOptions) {
-            videoOptions.startSeconds = 0;
             const auto request = std::exchange(remoteOptions, {});
-            if (request->contains("StartPositionTicks") && (*request)["StartPositionTicks"].is_number())
-                videoOptions.startSeconds = std::clamp((*request)["StartPositionTicks"].get<double>() / 1e7, 0.0, 359999.0);
+            if (!request->value("ResumeFromBookmark", false)) {
+                videoOptions.startSeconds = 0;
+                if (request->contains("StartPositionTicks") && (*request)["StartPositionTicks"].is_number())
+                    videoOptions.startSeconds = std::clamp((*request)["StartPositionTicks"].get<double>() / 1e7, 0.0, 359999.0);
+            }
             for (const auto* key : {"AudioStreamIndex", "SubtitleStreamIndex"}) {
                 if (!request->contains(key) || !(*request)[key].is_number_integer()) continue;
                 const int index = (*request)[key].get<int>();

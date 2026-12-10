@@ -189,6 +189,8 @@ std::optional<SavedLogin> loadLogin();
 void saveLogin(const Session& session, const std::string& username);
 void forgetLogin();
 Page libraries(const Session& session, const std::atomic<bool>* cancelled = nullptr);
+std::vector<Item> resumeItems(const Session& session, int limit,
+                              const std::atomic<bool>* cancelled = nullptr);
 HomeFeed homeFeed(const Session& session, int shelfSize = 5);
 Page children(const Session& session, const std::string& parent, int start, int limit,
               const std::string& search = {}, Sort sort = Sort::Default,

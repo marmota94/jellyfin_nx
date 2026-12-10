@@ -40,8 +40,16 @@ static void check(const Session& session) {
 }
 Page libraries(const Session& session, const std::atomic<bool>* cancelled) {
     check(session); assert(cancelled && !cancelled->load());
-    return {{entry("library", "TV Library", "CollectionFolder", true),
+    auto library = entry("library", "TV Library", "CollectionFolder", true);
+    library.collection = "tvshows";
+    return {{library,
              entry("playlist", "My playlist", "Playlist", true)}, 2};
+}
+std::vector<Item> resumeItems(const Session& session, int limit, const std::atomic<bool>* cancelled) {
+    check(session); assert(limit == 10 && cancelled && !cancelled->load());
+    auto episode = entry("episode", "Episode <1> & \"two\"", "Episode");
+    episode.episodeNumber = 3;
+    return {episode};
 }
 Item itemById(const Session& session, const std::string& id, const std::atomic<bool>* cancelled) {
     check(session); assert(cancelled && !cancelled->load());
@@ -61,7 +69,7 @@ Page children(const Session& session, const std::string& parent, int start, int 
     }
     if (parent == "library") return {{entry("series", "A series", "Series")}, 1};
     if (parent == "series") return {{entry("season", "Season 1", "Season")}, 1};
-    if (parent == "season") return {{entry("episode", "Episode <1> & \"two\"", "Episode")}, 1};
+    if (parent == "season") return {resumeItems(session, 10, cancelled), 1};
     throw Error("fixture backend failure contains private-jellyfin-token-never-send-to-phone");
 }
 Page playlistTracks(const Session& session, const std::string& id, int start, int limit,
@@ -188,20 +196,27 @@ def main():
 
             libraries = document("/api/browse?parent=&search=&start=0")
             assert libraries["total"] == 2 and libraries["items"][0]["id"] == "library"
+            assert libraries["items"][0]["collectionType"] == "tvshows"
             for parent, child in (("library", "series"), ("series", "season"), ("season", "episode")):
                 item = document(f"/api/browse?parent={parent}&search=&start=0")["items"][0]
                 assert item["id"] == child
                 assert item["folder"] == (child != "episode")
+                if child == "episode":
+                    assert item["episodeNumber"] == 3
+            resume = document("/api/browse?resume=1")
+            assert resume["total"] == 1 and resume["items"] == [item]
             playlist = document("/api/browse?parent=playlist&search=&start=0")
             assert playlist["items"][0]["id"] == "track"
             search = document("/api/browse?parent=&search=space%20%26%20stars&start=0")
             assert search["total"] == 51 and len(search["items"]) == 50
             search = document("/api/browse?parent=&search=space%20%26%20stars&start=50")
             assert [item["id"] for item in search["items"]] == ["episode-50"]
+            assert "episodeNumber" not in search["items"][0]
             status, payload, _ = request("/api/browse?parent=broken&start=0")
             assert status >= 400 and SECRET.encode() not in payload
             for path in ("/api/browse?start=-1", "/api/browse?start=1x", "/api/browse?start=1000001",
-                         "/api/browse?parent=..", "/api/browse?parent=%2Fetc", "/api/browse?search=%ZZ"):
+                         "/api/browse?parent=..", "/api/browse?parent=%2Fetc", "/api/browse?search=%ZZ",
+                         "/api/browse?resume=1&parent=season", "/api/browse?resume=2"):
                 assert request(path)[0] == 400, path
 
             assert control("poll") == []
@@ -216,10 +231,24 @@ def main():
             assert messages[2]["Data"]["SeekPositionTicks"] == 425000000
             assert all(message["MessageType"] == "Playstate" for message in messages[1:])
 
+            for name, index in (("SetAudioStreamIndex", 0), ("SetSubtitleStreamIndex", -1)):
+                assert request("/api/command", {"command": name, "id": "episode", "index": index})[0] == 202
+                assert control("poll") == [{"MessageType": "GeneralCommand", "Data": {
+                    "Name": name, "ExpectedItemId": "episode", "Arguments": {"Index": str(index)},
+                }}]
+            assert request("/api/command", {"command": "Resume", "id": "episode"})[0] == 202
+            assert control("poll") == [{"MessageType": "Play", "Data": {
+                "ItemIds": ["episode"], "PlayCommand": "PlayNow", "ResumeFromBookmark": True,
+            }}]
+
             for data in ({"command": "Delete"}, {"command": "Play", "id": "../bad"},
                          {"command": "Play"}, {"command": "Seek", "seconds": -1},
                          {"command": "Seek", "seconds": "42"}, {"command": "Seek", "seconds": 360000},
-                         {"command": "Play", "id": ["episode"]}, []):
+                         {"command": "Play", "id": ["episode"]}, {"command": "Resume"},
+                         {"command": "SetAudioStreamIndex", "id": "episode", "index": -1},
+                         {"command": "SetSubtitleStreamIndex", "id": "episode", "index": 1.5},
+                         {"command": "SetAudioStreamIndex", "id": "episode", "index": 2**64 - 1},
+                         {"command": "SetSubtitleStreamIndex", "index": 0}, []):
                 assert request("/api/command", data)[0] == 400, data
             assert request("/api/command", {"command": "Stop"}, auth=None)[0] == 401
             assert request("/api/command", body="{bad json")[0] == 400

@@ -120,16 +120,32 @@ open. From a phone or desktop on the same network, open
 Switch's QR code pairs a phone browser automatically.
 
 - Browse libraries, seasons, albums, and playlists. Search across libraries and
-  select a result to play it on the Switch.
+  select a result to play it on the Switch. Library icons identify the media
+  type, and episode lists include episode numbers.
+- Select a title under **Continue Watching** to resume from its saved Jellyfin
+  position.
 - Use **Now on Switch** for pause/resume, 10-second jumps, previous/next, and
   stop. Drag the timeline when the duration is available, or open **Jump to
   time** and enter a position in seconds.
+- Open **Audio & subtitles** during video playback to switch tracks or turn
+  subtitles off. The available tracks depend on the current stream.
 - If the Switch becomes unreachable, the remote retries automatically with
   longer intervals. Status polling pauses while the browser tab is hidden.
 
 Use the HTTP remote on your trusted local network. The Switch keeps the
 Jellyfin account credentials. Disabling the remote or switching accounts
 invalidates the pairing code.
+
+The browser remote controls playback on the Switch. The screenshots below
+show the web interface using a sample library.
+
+| Browser home | Episode list and player controls |
+| --- | --- |
+| ![Browser home with Continue Watching and distinct library icons](docs/screenshots/web-remote-home.jpg) | ![Numbered episodes with audio and subtitle menus open in Now on Switch](docs/screenshots/web-remote-player.jpg) |
+
+**Phone layout**
+
+<img src="docs/screenshots/web-remote-mobile.jpg" alt="Browser remote on a phone with Continue Watching and the playback dock" width="390">
 
 ## Diagnostics and verification
 

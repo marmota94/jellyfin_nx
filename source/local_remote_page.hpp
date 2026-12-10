@@ -29,7 +29,7 @@ inline constexpr std::string_view LocalRemotePage = R"HTML(<!doctype html>
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100vh; }
-button, input { color: inherit; font: inherit; }
+button, input, select { color: inherit; font: inherit; }
 button {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     min-height: 44px; border: 1px solid var(--line); border-radius: 10px;
@@ -169,10 +169,19 @@ small, .muted { color: var(--muted); }
 }
 .player-footer button, .player-footer summary { font-size: 13px; }
 .player-footer > button { border: 0; padding-inline: 0; color: var(--muted); }
-.player-footer details { min-width: 0; flex: 1; }
-summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.player-footer details { min-width: 0; flex: 1 0 auto; }
+.player-footer details[open] { flex-basis: 100%; }
+summary { min-height: 44px; line-height: 44px; cursor: pointer; white-space: nowrap; }
 .seek-form { display: flex; gap: 8px; padding-bottom: 12px; }
 .seek-form input { width: 100%; }
+.track-fields { display: flex; gap: 8px; padding-bottom: 12px; }
+.track-fields label { display: grid; flex: 1; gap: 3px; min-width: 0; color: var(--muted); font-size: 13px; }
+.track-fields select {
+    width: 100%; min-width: 0; min-height: 44px; padding: 6px 8px;
+    background: var(--raised); border: 1px solid var(--line); border-radius: 8px;
+}
+.resume-shelf { margin: 18px 0 22px; }
+.resume-shelf h2 { margin-bottom: 8px; font-size: 18px; }
 .notice {
     background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
     padding: 10px 12px; margin-top: 12px; font-size: 14px; overflow-wrap: anywhere;
@@ -190,7 +199,6 @@ summary { min-height: 44px; line-height: 44px; cursor: pointer; }
     .player-cover { display: none; }
     .player-main { padding-top: 12px; }
     .now strong { font-size: 16px; }
-    .player-footer details[open] { flex-basis: 100%; }
 }
 @media (max-width: 600px) {
     .pair { grid-template-columns: minmax(0,1fr); margin-top: 24px; }
@@ -201,6 +209,8 @@ summary { min-height: 44px; line-height: 44px; cursor: pointer; }
     .browse-header input { flex-basis: 100%; }
     .page-nav { flex-wrap: wrap; }
     .player-main { padding-inline: 10px; }
+    .player-footer { padding-inline: 10px; column-gap: 5px; }
+    .player-footer button, .player-footer summary { font-size: 12px; }
     .transport { gap: 2px; }
 }
 @media (max-width: 310px) {
@@ -245,6 +255,10 @@ summary { min-height: 44px; line-height: 44px; cursor: pointer; }
                 <button class="primary" type="submit">Search</button>
             </form>
         </div>
+        <section id="resumeShelf" class="resume-shelf" aria-labelledby="resumeHeading" hidden>
+            <h2 id="resumeHeading">Continue Watching</h2>
+            <ul id="resumeItems" class="items"></ul>
+        </section>
         <div class="browse-tools">
             <p id="itemCount" role="status"></p>
             <button id="refresh" class="icon ghost" type="button" aria-label="Refresh items" title="Refresh items">↻</button>
@@ -282,6 +296,13 @@ summary { min-height: 44px; line-height: 44px; cursor: pointer; }
             <p id="notice" class="notice" role="status"></p>
         </div>
         <div class="player-footer">
+            <details id="trackPanel" hidden>
+                <summary>Audio &amp; subtitles</summary>
+                <div class="track-fields">
+                    <label id="audioField">Audio track<select id="audioTrack"></select></label>
+                    <label id="subtitleField">Subtitles<select id="subtitleTrack"></select></label>
+                </div>
+            </details>
             <details id="seekPanel" hidden>
                 <summary>Jump to time</summary>
                 <form id="seekForm" class="seek-form">
@@ -308,6 +329,16 @@ const pageSize = 50;
 const rootView = () => ({parent: '', search: '', start: 0, title: 'Libraries'});
 const commandButtons = Array.from(document.querySelectorAll('[data-command]'));
 const scrubber = $('scrubber');
+const trackMenus = [
+    {field: $('audioField'), select: $('audioTrack'), kind: 'audio', command: 'SetAudioStreamIndex'},
+    {field: $('subtitleField'), select: $('subtitleTrack'), kind: 'subtitles', command: 'SetSubtitleStreamIndex'}
+];
+const libraryIcons = new Map([
+    ['movies', ['🎬', 'Movies']], ['tvshows', ['📺', 'TV shows']], ['music', ['🎵', 'Music']],
+    ['musicvideos', ['🎤', 'Music videos']], ['homevideos', ['📹', 'Home videos']],
+    ['photos', ['📷', 'Photos']], ['books', ['📚', 'Books']],
+    ['boxsets', ['📦', 'Collections']], ['playlists', ['🎧', 'Playlists']]
+]);
 let session, browseRequest, playback = {}, timer, noticeTimer, scrubbing = false;
 let view = rootView(), stack = [];
 
@@ -447,12 +478,34 @@ function updateControls() {
     for (const button of commandButtons) button.disabled = !canControl;
     for (const field of $('seekForm').elements) field.disabled = !canControl;
     scrubber.disabled = !canControl || !(playback.duration > 0);
-    for (const button of $('items').querySelectorAll('[data-playable]')) button.disabled = !available;
+    for (const {kind, select, field} of trackMenus)
+        select.disabled = !canControl || field.hidden || Boolean(playback.tracks?.[kind]?.busy);
+    for (const button of document.querySelectorAll('.items [data-playable]')) button.disabled = !available;
+}
+
+function renderTracks(tracks) {
+    for (const menu of trackMenus) {
+        const track = tracks?.[menu.kind];
+        const options = track?.options || [];
+        menu.field.hidden = !options.length;
+        const listKey = JSON.stringify(options);
+        if (menu.listKey !== listKey) {
+            menu.listKey = listKey;
+            const placeholder = new Option('Current track', '');
+            placeholder.disabled = true;
+            menu.select.replaceChildren(placeholder, ...options.map(item => new Option(item.label, String(item.index))));
+        }
+        const selected = options.some(item => item.index === track.selected) ? String(track.selected) : '';
+        if (menu.select.value !== selected) menu.select.value = selected;
+    }
+    $('trackPanel').hidden = trackMenus.every(menu => menu.field.hidden);
+    if ($('trackPanel').hidden) $('trackPanel').open = false;
 }
 
 function renderPlayback(status) {
     if (!status.active || playback.title !== status.title) scrubbing = false;
     playback = status;
+    renderTracks(status.active ? status.tracks : null);
     $('playing').textContent = status.active ? status.title || 'Playing on Switch' : 'Nothing playing';
     $('playback').hidden = $('seekPanel').hidden = !status.active;
     if (!status.active) $('seekPanel').open = false;
@@ -527,23 +580,31 @@ function showEmpty(title, message, retry = false) {
     $('empty').hidden = false;
 }
 
-function renderItem(item) {
+function renderItem(item, resume = false) {
     const types = {
         CollectionFolder: 'Library', UserView: 'Library', MusicAlbum: 'Album',
         MusicArtist: 'Artist', BoxSet: 'Collection', MusicVideo: 'Music video'
     };
-    const type = types[item.type] || item.type || 'Media';
+    const library = libraryIcons.get(item.collectionType);
+    const type = library?.[1] || types[item.type] || item.type || 'Media';
+    const title = item.type === 'Episode' && Number.isInteger(item.episodeNumber) && item.episodeNumber >= 0
+        ? item.episodeNumber + '. ' + item.name : item.name;
     const card = $('itemTemplate').content.cloneNode(true);
     const button = card.querySelector('button');
     button.dataset.id = item.id;
     button.dataset.name = item.name;
     button.classList.toggle('folder', item.folder);
-    card.querySelector('.item-art').textContent = item.folder ? '▦' : /Audio|Music/.test(item.type) ? '♫' : '▶';
-    card.querySelector('.item-copy > span').textContent = item.name;
-    card.querySelector('small').textContent = item.folder || item.playable ? type : type + ' · Unavailable';
+    card.querySelector('.item-art').textContent = library?.[0] || (item.folder ? '▦' : /Audio|Music/.test(item.type) ? '♫' : '▶');
+    card.querySelector('.item-copy > span').textContent = title;
+    const detail = library && item.name.toLowerCase() === type.toLowerCase() ? '' :
+        item.folder || item.playable ? type : type + ' · Unavailable';
+    const meta = card.querySelector('small');
+    meta.textContent = detail;
+    meta.hidden = !detail;
     card.querySelector('.item-action').textContent = item.folder ? '›' : '';
     if (item.folder || item.playable)
-        button.setAttribute('aria-label', (item.folder ? 'Browse ' : 'Play ') + item.name + ', ' + type);
+        button.setAttribute('aria-label', (resume ? 'Resume ' : item.folder ? 'Browse ' : 'Play ') + title + (detail ? ', ' + detail : ''));
+    if (resume) button.dataset.resume = '';
     if (!item.folder && item.playable) button.dataset.playable = '';
     button.disabled = !item.folder && !item.playable;
     return card;
@@ -556,7 +617,10 @@ async function browse({focus = false, restore = ''} = {}) {
     const request = new AbortController();
     browseRequest = request;
     const {parent, search, start, title} = view;
+    const home = !parent && !search && start === 0;
     const items = $('items');
+    $('resumeShelf').hidden = true;
+    $('resumeItems').replaceChildren();
     $('heading').textContent = title;
     $('back').hidden = !stack.length;
     $('libraryNav').hidden = !parent && !search && start === 0;
@@ -584,6 +648,14 @@ async function browse({focus = false, restore = ''} = {}) {
         if (restore && document.activeElement === $('heading')) {
             const previous = Array.from(items.querySelectorAll('button')).find(button => button.dataset.id === restore);
             previous?.focus();
+        }
+        if (home) {
+            const resume = await api('/api/browse?resume=1', current.key, request.signal).catch(() => null);
+            if (current !== session || request !== browseRequest || !resume) return;
+            const entries = resume.items.filter(item => item.playable && !item.folder);
+            $('resumeItems').replaceChildren(...entries.map(item => renderItem(item, true)));
+            $('resumeShelf').hidden = !entries.length;
+            updateControls();
         }
     } catch (error) {
         if (current !== session || request !== browseRequest) return;
@@ -635,14 +707,24 @@ $('back').onclick = () => {
 $('refresh').onclick = $('retryBrowse').onclick = () => browse();
 $('prev').onclick = () => { view.start = Math.max(0, view.start - pageSize); browse({focus: true}); };
 $('next').onclick = () => { view.start += pageSize; browse({focus: true}); };
-$('items').addEventListener('click', event => {
+function openItem(event) {
     const button = event.target.closest('button[data-id]');
     if (!button || button.disabled) return;
     const {id, name} = button.dataset;
     if (button.classList.contains('folder')) navigate({...rootView(), parent: id, title: name});
-    else command({command: 'Play', id}, 'Sent to Switch: ' + name);
-});
+    else command({command: button.hasAttribute('data-resume') ? 'Resume' : 'Play', id}, 'Sent to Switch: ' + name);
+}
+$('items').addEventListener('click', openItem);
+$('resumeItems').addEventListener('click', openItem);
 for (const button of commandButtons) button.onclick = () => command({command: button.dataset.command});
+for (const {kind, select, command: name} of trackMenus) {
+    select.onchange = () => {
+        const tracks = playback.tracks;
+        const index = Number(select.value);
+        if (select.value === '' || !tracks?.[kind]?.options.some(item => item.index === index)) return;
+        command({command: name, id: tracks.itemId, index});
+    };
+}
 scrubber.oninput = () => { scrubbing = true; displayPosition(Number(scrubber.value)); };
 scrubber.onchange = () => { scrubbing = false; command({command: 'Seek', seconds: Number(scrubber.value)}); };
 scrubber.onblur = () => { scrubbing = false; };
